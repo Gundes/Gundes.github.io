@@ -205,7 +205,27 @@ function baseMonth(y,m){
 }
 function calc(y=month.getFullYear(),m=month.getMonth()+1){let c=baseMonth(y,m),subsidy=0;if(m===7||m===11){let total=0;for(let i=1;i<=3;i++){const d=new Date(y,m-1-i,1);total+=baseMonth(d.getFullYear(),d.getMonth()+1).gross}subsidy=total/3}const gross=c.gross+subsidy,ss=Math.round(gross*.11*100)/100;let irs=taxAfterYouth(irsFor(c.gross),c.gross)+(subsidy>0?taxAfterYouth(irsFor(subsidy),subsidy):0);irs=Math.round(irs*100)/100;return {...c,subsidy,gross,ss,irs,net:gross-ss-irs}}
 const row=(a,b)=>`<div class="row"><span>${a}</span><strong>${b}</strong></div>`,monthBar=()=>`<div class="month"><button data-move="-1">‹</button><b>${month.toLocaleDateString('pt-PT',{month:'long',year:'numeric'})}</b><button data-move="1">›</button></div>`;
-function home(){const c=calc();return `${monthBar()}<div class="card hero"><div class="muted">SALÁRIO LÍQUIDO</div><div class="big">${eur(c.net)}</div>${row('Bruto',eur(c.gross))}${row('Descontos',eur(c.ss+c.irs))}</div><div class="grid"><div class="card"><span class="muted">🌙 Noturnas totais</span><div class="metric">${(c.regularHours+c.extraNight).toFixed(2)} h</div></div><div class="card"><span class="muted">⏱ Suplementar</span><div class="metric">${eur(c.extra)}</div></div></div><div class="card"><b>Período de cálculo</b><p>16 do mês anterior a 15 deste mês</p>${row('Banco de horas',c.bank.toFixed(2)+' h')}${row('Sugestões',eur(c.suggestionPay))}${row('Turno',state.settings.shift)}</div><button class="primary" data-tab="calendar">Abrir calendário</button>`}
+// Divide as horas do ciclo 16-15 sem alterar a lógica salarial existente.
+// A jornada é atribuída à data em que começa, tal como no cálculo mensal.
+function nightHoursByHalf(y=month.getFullYear(),m=month.getMonth()+1){
+ const original=state.settings;
+ let first=0,second=0;
+ const d=new Date(y,m-2,16),end=new Date(y,m-1,15);
+ try{
+  for(;d<=end;d.setDate(d.getDate()+1)){
+   const k=key(d),p=profileAt(d);
+   state.settings=p;
+   let hours=regular(d,baseEntry(k));
+   const div=+p.shift<=2?40:+p.shift===4?37.5:33;
+   const rate=(num(p.base)+num(p.seniority)*42.81)*12/(div*52);
+   for(const e of supplements(k))hours+=supplement(d,e,rate).night;
+   if(d.getMonth()===new Date(y,m-2,1).getMonth()&&d.getFullYear()===new Date(y,m-2,1).getFullYear())first+=hours;
+   else second+=hours;
+  }
+ }finally{state.settings=original}
+ return {first,second,total:first+second};
+}
+function home(){const c=calc();return `${monthBar()}<div class="card hero"><div class="muted">SALÁRIO LÍQUIDO</div><div class="big">${eur(c.net)}</div>${row('Bruto',eur(c.gross))}${row('Descontos',eur(c.ss+c.irs))}</div><div class="grid"><div class="card"><span class="muted">🌙 Noturnas totais</span><div class="metric">${(c.regularHours+c.extraNight).toFixed(2)} h</div><div style="margin-top:9px;font-size:12px;line-height:1.7;opacity:.88">${(()=>{const split=nightHoursByHalf();const previous=new Date(month.getFullYear(),month.getMonth(),0);return `<div>16–${previous.getDate()}/${String(previous.getMonth()+1).padStart(2,'0')}: <b>${split.first.toFixed(2)} h</b></div><div>01–15/${String(month.getMonth()+1).padStart(2,'0')}: <b>${split.second.toFixed(2)} h</b></div>`})()}</div></div><div class="card"><span class="muted">⏱ Suplementar</span><div class="metric">${eur(c.extra)}</div></div></div><div class="card"><b>Período de cálculo</b><p>16 do mês anterior a 15 deste mês</p>${row('Banco de horas',c.bank.toFixed(2)+' h')}${row('Sugestões',eur(c.suggestionPay))}${row('Turno',state.settings.shift)}</div><button class="primary" data-tab="calendar">Abrir calendário</button>`}
 function dailyDetails(){
  const y=month.getFullYear(),m=month.getMonth()+1,s=state.settings,div=+s.shift<=2?40:+s.shift===4?37.5:33;
  const rate=(num(s.base)+num(s.seniority)*42.81)*12/(div*52),rows=[];
