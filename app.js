@@ -374,17 +374,42 @@ function applyInterface(){
  `;
 }
 function about(){
- const history=['9.3','7.4','7.3','7.0','6.0','5.7','5.6'];
- const changes=[
- ['Add','Novas interfaces personalizáveis.'],
- ['Add','Banco de horas com adições manuais e histórico.'],
- ['Add','Calendário anual e gestão de férias.'],
- ['Add','Histórico salarial com estado civil e dependentes.'],
- ['Improve','Divisão das horas noturnas por período no ecrã inicial.'],
- ['Improve','Botão de reposição do calendário e gestão de ocorrências.'],
- ['Fix','Cálculo das faltas noturnas com pausa de 30 minutos.'],['Fix','Pagamento das horas noturnas previstas em dias de férias.']
+ const releases=[
+  {version:'9.3.2',notes:[['Fix','Corrigido o pagamento das horas noturnas previstas durante as férias.']]},
+  {version:'9.3',notes:[
+   ['Add','4 interfaces: Modern Finance, Dark Premium, Clean Minimal e Dashboard Pro.'],
+   ['Add','Calendário anual interativo e adição manual ao banco de horas.'],
+   ['Add','Histórico de estado civil e dependentes.'],
+   ['Improve','Divisão das horas noturnas entre 16 e fim do mês e 1 a 15.'],
+   ['Improve','Reposicionamento do botão de reset do calendário.'],
+   ['Improve','Histórico salarial com alterações de base, turno, diuturnidades e situação fiscal.'],
+   ['Fix','Cálculo das faltas nos turnos 4 e 5, com pausa de 30 minutos.']
+  ]},
+  {version:'7.4',notes:[
+   ['Add','Adição manual de horas ao banco de horas.'],
+   ['Improve','Saldo e histórico de movimentos do banco de horas.']
+  ]},
+  {version:'7.3',notes:[
+   ['Add','Gestão completa do banco de horas.'],
+   ['Add','Controlo de férias utilizadas e disponíveis.'],
+   ['Add','Calendário anual interativo.'],
+   ['Add','Observações individuais por ocorrência.'],
+   ['Improve','Novo design dos botões Editar e Eliminar.'],
+   ['Improve','Melhor experiência de utilização do calendário.']
+  ]},
+  {version:'7.0',notes:[
+   ['Add','4 interfaces: Modern Finance, Dark Premium, Clean Minimal e Dashboard Pro.'],
+   ['Add','Seleção da interface nas Definições.'],
+   ['Improve','Novo design, mais moderno e personalizável.'],
+   ['Improve','Interface escolhida guardada automaticamente.'],
+   ['Fix','Alternância entre interfaces sem perder dados ou alterar os cálculos.']
+  ]},
+  {version:'6.0',notes:[]},
+  {version:'5.7',notes:[]},
+  {version:'5.6',notes:[['Add','Botão para repor as entradas manuais mensais.']]}
  ];
- return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="font-size:48px">💶</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 9.3 · Nova 🌠</b><p class="muted">Versão 9.3.2</p></div><div class="card">${row('Criado e desenvolvido por','Helder Carvalho')}${row('Idealizado por','Pedro Macedo')}${row('Testado por','Mario Silva')}${row('Plataformas','Android · iPhone · Web')}${row('Alojamento','GitHub Pages')}${row('Última atualização','06/12/2026')}${row('GitHub','<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div class="card"><h2>Histórico de versões</h2><p class="muted">Versões anteriores</p>${history.slice(1).map(v=>row('Release',v)).join('')}<h3>Release atual · 9.3</h3>${changes.map(([type,description])=>`<p style="margin:9px 0"><b>${type}</b> · ${description}</p>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button id="backToSettings" class="primary" type="button">Voltar às Definições</button>`;
+ const releaseNotes=notes=>notes.map(([type,text])=>`<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
+ return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="font-size:48px">💶</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 9.3 · Nova 🌠</b><p class="muted">Versão 9.3.2</p></div><div class="card">${row('Criado e desenvolvido por','Helder Carvalho')}${row('Idealizado por','Pedro Macedo')}${row('Testado por','Mario Silva')}${row('Plataformas','Android · iPhone · Web')}${row('Alojamento','GitHub Pages')}${row('Última atualização','06/12/2026')}${row('GitHub','<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 9.3.2</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r=>`<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length?releaseNotes(r.notes):'<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button id="backToSettings" class="primary" type="button">Voltar às Definições</button>`;
 }
 function render(){
  try{
