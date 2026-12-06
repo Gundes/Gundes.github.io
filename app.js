@@ -17,22 +17,28 @@ function paidAbsenceWindow(d,e){
  if(start<sh.start&&sh.start>=19&&start<12)start+=24;
  return [Math.max(sh.start,start),Math.min(sh.end,start+duration)];
 }
-// A falta pertence ao dia civil selecionado, incluindo 00:00-06:00 de um turno iniciado na véspera.
+// Falta por dia civil. A pausa nao remunerada e das 00:00 as 00:30 nos turnos noturnos.
 function absenceHoursOnDate(d){
- const entry=baseEntry(key(d));if(entry.status!=='Falta'||rules.holidays[key(d)])return 0;
- const current=schedule(d);
+ const k=key(d),entry=baseEntry(k);
+ if(entry.status!=='Falta'||rules.holidays[k])return 0;
  const prev=new Date(d);prev.setDate(prev.getDate()-1);
- const previous=schedule(prev);
- const todayHours=current?Math.max(0,Math.min(24,current.end)-Math.max(0,current.start)):0;
- const afterMidnight=previous?Math.max(0,Math.min(48,previous.end)-Math.max(24,previous.start)):0;
- return todayHours+afterMidnight;
+ const shifts=[{sh:schedule(d),offset:0},{sh:schedule(prev),offset:24}];
+ let total=0;
+ for(const {sh,offset} of shifts){
+  if(!sh||sh.end<=sh.start)continue;
+  const start=Math.max(0,sh.start-offset),end=Math.min(24,sh.end-offset);
+  if(end<=start)continue;
+  let hours=end-start;
+  // A pausa de 30 minutos pertence a parte da madrugada da jornada.
+  if(offset===24&&sh.end>24){hours-=Math.max(0,Math.min(end,.5)-Math.max(start,0));}
+  total+=Math.max(0,hours);
+ }
+ return Math.round(total*100)/100;
 }
 function regular(d,e){
  const sh=schedule(d);if(!sh||rest(d))return 0;
  let begin=sh.start;
- if(e.status==='FHD'){
-  let v=hval(e.arrival);if(Number.isFinite(v)){if(v<begin&&begin>=19&&v<12)v+=24;begin=Math.max(begin,v)}
- }
+ if(e.status==='FHD'){let v=hval(e.arrival);if(Number.isFinite(v)){if(v<begin&&begin>=19&&v<12)v+=24;begin=Math.max(begin,v)}}
  let n=0;
  for(let t=begin;t<sh.end-1e-8;t+=.25){
   const size=Math.min(.25,sh.end-t),mid=t+size/2,actual=new Date(d);
@@ -43,9 +49,8 @@ function regular(d,e){
   if(paid&&mid>=paid[0]&&mid<paid[1])continue;
   n+=size;
  }
- // Preserve the 30-minute unpaid break from the original shift schedule.
- if(sh.end>24){const after=new Date(d);after.setDate(after.getDate()+1);
-  if(!rules.holidays[key(after)]&&!['Falta','Férias'].includes(baseEntry(key(after)).status))
+ if(sh.end>24){const next=new Date(d);next.setDate(next.getDate()+1);
+  if(!rules.holidays[key(next)]&&!['Falta','Férias'].includes(baseEntry(key(next)).status))
    n-=Math.min(.5,Math.max(0,sh.end-Math.max(begin,24)),n);
  }
  return Math.max(0,Math.min(n,sh.night||0));
@@ -84,11 +89,12 @@ function baseMonth(y,m){
   const div=+p.shift<=2?40:+p.shift===4?37.5:33,rate=(num(p.base)+num(p.seniority)*42.81)*12/(div*52);
   const k=key(d),e=baseEntry(k),sh=schedule(d),nh=regular(d,e);
   regularHours+=nh;nightPay+=nh*rate*.5;
-  // Count scheduled time by calendar day, including overnight hours from yesterday.
-  const planned=(()=>{const current=schedule(d),prev=new Date(d);prev.setDate(prev.getDate()-1);const prior=schedule(prev);
-   return (current?Math.max(0,Math.min(24,current.end)-Math.max(0,current.start)):0)
-    +(prior?Math.max(0,Math.min(48,prior.end)-Math.max(24,prior.start)):0)})();
-  if(!rules.holidays[k])scheduledHours+=planned;
+  const prev=new Date(d);prev.setDate(prev.getDate()-1);
+  const prior=schedule(prev);
+  const todayScheduled=(sh?Math.max(0,Math.min(24,sh.end)-Math.max(0,sh.start)):0);
+  const yesterdayAfterMidnight=prior?Math.max(0,Math.min(48,prior.end)-Math.max(24,prior.start)):0;
+  const breakHours=prior&&prior.end>24?Math.min(.5,yesterdayAfterMidnight):0;
+  if(!rules.holidays[k])scheduledHours+=todayScheduled+yesterdayAfterMidnight-breakHours;
   const missing=absenceHoursOnDate(d);
   if(missing>0){absenceHours+=missing;absence+=missing*rate;}
   for(const entry of supplements(k)){
