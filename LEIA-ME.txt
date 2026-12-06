@@ -1,0 +1,1 @@
+Meu Salário 5.3 - PWA Android/iPhone. Publicar a pasta extraída no mesmo projeto Netlify. Exportar cópia de segurança antes de atualizar. Cores: suplementar azul, férias verde, trabalho cinza, folga laranja, feriado amarelo, falta vermelho. Turno 5: folgas terça e quarta. As regras de remuneração continuam estimativas, validar com recibos reais.
