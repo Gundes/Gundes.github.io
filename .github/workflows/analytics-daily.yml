@@ -23,7 +23,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check google-auth requests
       - name: Obter estatísticas agregadas
         env:
-          GA4_PROPERTY_ID: '16492796333'
+          GA4_PROPERTY_ID: '567619798'
         run: python scripts/update_analytics.py
       - name: Publicar JSON
         run: |
