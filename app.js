@@ -15,6 +15,27 @@ let rules=DEFAULT_RULES,tab='home',month=new Date(),annualMode='elapsed';month.s
 const save=()=>{try{localStorage.setItem('meusalario_v1',JSON.stringify(state))}catch{}};
 const key=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,mk=(y,m)=>`${y}-${String(m).padStart(2,'0')}`,weekday=d=>(d.getDay()+6)%7+1;
 function rest(d){const s=+state.settings.shift,w=weekday(d);return s===5?w===2||w===3:s===4?w===4||w===5:w===6||w===7}
+// Calendário específico da fábrica: a Segunda-feira de Páscoa substitui a Sexta-feira Santa.
+function easterSunday(year){
+ const a=year%19,b=Math.floor(year/100),c=year%100,d=Math.floor(b/4),e=b%4;
+ const f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30;
+ const i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k+7)%7,m=Math.floor((a+11*h+22*l)/451);
+ const month=Math.floor((h+l-7*m+114)/31)-1,day=((h+l-7*m+114)%31)+1;
+ return new Date(year,month,day);
+}
+function factoryHolidays(source){
+ const holidays={...(source||{})};
+ const years=new Set(Object.keys(holidays).map(k=>Number(k.slice(0,4))).filter(Number.isInteger));
+ for(let y=2024;y<=2040;y++)years.add(y);
+ for(const year of years){
+  if(year<1900||year>2100)continue;
+  const easter=easterSunday(year),friday=new Date(easter),monday=new Date(easter);
+  friday.setDate(easter.getDate()-2);monday.setDate(easter.getDate()+1);
+  delete holidays[key(friday)];
+  holidays[key(monday)]='Segunda-feira de Páscoa';
+ }
+ return holidays;
+}
 const schedule=d=>Array.isArray(rules?.schedules)?rules.schedules.find(x=>x.shift===+state.settings.shift&&x.weekday===weekday(d)):null,clock=h=>`${String(Math.floor(h)%24).padStart(2,'0')}:${String(Math.round(h%1*60)).padStart(2,'0')}`;
 function hval(v){if(!/^\d\d:\d\d$/.test(v||''))return NaN;let [h,m]=v.split(':').map(Number);return h<24&&m<60?h+m/60:NaN}const night=t=>{const h=((t%24)+24)%24;return h>=22||h<7};
 function nightSegments(start,duration,breakStart,breakEnd){let n=0;for(let t=0;t<duration-1e-8;t+=.25){const size=Math.min(.25,duration-t),mid=t+size/2;if(mid>=breakStart&&mid<breakEnd)continue;if(night(start+mid))n+=size}return n}
@@ -88,8 +109,16 @@ function regular(d,e){
   n+=size;
  }
  if(sh.end>24){const next=new Date(d);next.setDate(next.getDate()+1);
-  if(!rules?.holidays?.[key(next)]&&baseEntry(key(next)).status!=='Falta')
-   n-=Math.min(.5,Math.max(0,sh.end-Math.max(begin,24)),n);
+  const pauseStart=Math.max(begin,24),pauseEnd=Math.min(sh.end,24.5);
+  if(pauseEnd>pauseStart&&!rules?.holidays?.[key(next)]&&baseEntry(key(next)).status!=='Falta'){
+   const paid=paidAbsenceWindow(d,e);
+   let deducted=0;
+   for(let t=pauseStart;t<pauseEnd-1e-8;t+=.25){
+    const size=Math.min(.25,pauseEnd-t),mid=t+size/2;
+    if(night(mid)&&!(paid&&mid>=paid[0]&&mid<paid[1])&&!fhdIntervals(d).some(([a,b])=>mid>=a&&mid<b))deducted+=size;
+   }
+   n-=Math.min(n,deducted);
+  }
  }
  return Math.max(0,Math.min(n,sh.night||0));
 }
@@ -451,6 +480,7 @@ function applyInterface(){
 }
 function about(){
  const releases=[
+  {version:'9.8',notes:[['Fix','Substituído o feriado da Sexta-feira Santa pela Segunda-feira de Páscoa no calendário da fábrica.'],['Fix','Corrigida a contagem noturna nas transições entre férias e feriados, incluindo Natal e jornadas que atravessam a meia-noite.']]},
   {version:'9.7',notes:[['Improve','Calendário com marcação diagonal de faltas remuneradas por horas e trabalho suplementar inferior a 3 horas.'],['Improve','Duas ocorrências no mesmo dia com cores distintas.']]},
     {version:'9.6',notes:[['Add','Seleção múltipla de faltas com retribuição por dia completo ou por horas.'],['Add','Botão de reposição geral da aplicação com dupla confirmação.']]},
     {version:'9.5',notes:[
@@ -495,7 +525,7 @@ function about(){
   {version:'5.6',notes:[['Add','Botão para repor as entradas manuais mensais.']]}
  ];
  const releaseNotes=notes=>notes.map(([type,text])=>`<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
- return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="font-size:48px">💶</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 9.7 · Órion 🌌</b><p class="muted">Versão 9.7.0</p></div><div class="card">${row('Criado e desenvolvido por','Helder Carvalho')}${row('Idealizado por','Pedro Macedo')}${row('Testado por','Mario Silva')}${row('Plataformas','Android · iPhone · Web')}${row('Alojamento','GitHub Pages')}${row('Última atualização','06/12/2026')}${row('GitHub','<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 9.7</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r=>`<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length?releaseNotes(r.notes):'<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button id="backToSettings" class="primary" type="button">Voltar às Definições</button>`;
+ return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="font-size:48px">💶</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 9.8 · Órion 🌌</b><p class="muted">Versão 9.8.0</p></div><div class="card">${row('Criado e desenvolvido por','Helder Carvalho')}${row('Idealizado por','Pedro Macedo')}${row('Testado por','Mario Silva')}${row('Plataformas','Android · iPhone · Web')}${row('Alojamento','GitHub Pages')}${row('Última atualização','06/12/2026')}${row('GitHub','<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 9.8</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r=>`<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length?releaseNotes(r.notes):'<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button id="backToSettings" class="primary" type="button">Voltar às Definições</button>`;
 }
 function render(){
  try{
@@ -582,5 +612,5 @@ function render(){
 const navEl=$('#nav');
 if(navEl)navEl.onclick=x=>{const b=x.target.closest('[data-tab]');if(b){tab=b.dataset.tab;render()}};
 render();
-fetch('rules.json?v=5.5').then(r=>{if(!r.ok)throw Error('Regras não encontradas');return r.json()}).then(x=>{rules={...DEFAULT_RULES,...x};render()}).catch(()=>{rules=DEFAULT_RULES;render()});
+fetch('rules.json?v=5.5').then(r=>{if(!r.ok)throw Error('Regras não encontradas');return r.json()}).then(x=>{rules={...DEFAULT_RULES,...x,holidays:factoryHolidays(x.holidays)};render()}).catch(()=>{rules={...DEFAULT_RULES,holidays:factoryHolidays(DEFAULT_RULES.holidays)};render()});
 if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(console.warn);
