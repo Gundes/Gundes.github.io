@@ -2,7 +2,7 @@
 (()=>{
  'use strict';
  const CONSENT_KEY='nova_analytics_consent_v1';
- const MEASUREMENT_ID='G-Y9RTPJ36M3';
+ const MEASUREMENT_ID='G-EHQGD5Z0W0';
  let started=false, stats=null;
  function startPreviouslyConsentedAnalytics(){
   if(started||localStorage.getItem(CONSENT_KEY)!=='yes')return;
