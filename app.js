@@ -68,11 +68,11 @@ let compareShiftB = state.settings.shift === '3' ? '1' : '3';
 let compareDetailsOpen = false;
 let aiChatOpen = false;
 const AI_SESSION_KEY = 'meusalario_ai_chat_v1';
-const INITIAL_AI_FOLLOW_UPS = ['Resumo do mês', 'Julho vs agosto', 'Feriados do mês', 'Média mensal'];
+const INITIAL_AI_FOLLOW_UPS = ['Resumo do mês', 'Rendimento anual', 'Julho vs agosto', 'Feriados do mês'];
 const INITIAL_AI_MESSAGES = [
   {
     role: 'bot',
-    text: 'Olá! Sou o assistente do Meu Salário. Pergunta por qualquer mês, compara dois períodos, confere o recibo ou simula metas.'
+    text: 'Olá! Sou o assistente do Meu Salário. Pergunta por qualquer mês, rendimento anual, compara dois períodos ou simula metas.'
   }
 ];
 let aiFollowUps = [...INITIAL_AI_FOLLOW_UPS];
@@ -1480,6 +1480,7 @@ function settings() {
 
 function periodOccurrences(y, m) {
   const faltas = [], fhd = [], ferias = [], extras = [];
+  let fhdHoursTotal = 0;
   for (let d = new Date(y, m - 2, 16), end = new Date(y, m - 1, 15); d <= end; d.setDate(d.getDate() + 1)) {
     const k = key(d);
     const label = d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
@@ -1492,24 +1493,27 @@ function periodOccurrences(y, m) {
       const hrs = sups.reduce((acc, x) => acc + num(x.duration), 0);
       extras.push(`${label} (${hrs}h)`);
     }
-    if (dayEntries(k).some(e => e.status === 'FHD')) fhd.push(`${label} (${fhdHours(d).toFixed(2)}h)`);
+    if (dayEntries(k).some(e => e.status === 'FHD')) {
+      const fh = fhdHours(d);
+      fhdHoursTotal += fh;
+      fhd.push(`${label} (${fh.toFixed(2)}h)`);
+    }
   }
-  return { faltas, fhd, ferias, extras };
+  return { faltas, fhd, fhdHours: Math.round(fhdHoursTotal * 100) / 100, ferias, extras };
 }
 
 function periodHolidays(y, m) {
   const list = [];
+  const weekdayShort = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
   const original = state.settings;
   try {
     for (let d = new Date(y, m - 2, 16), end = new Date(y, m - 1, 15); d <= end; d.setDate(d.getDate() + 1)) {
       const k = key(d);
-      const name = rules?.holidays?.[k];
-      if (!name) continue;
+      if (!rules?.holidays?.[k]) continue;
       state.settings = { ...original, ...profileAt(d) };
       const isWorkDay = !rest(d) && Boolean(schedule(d));
       list.push({
-        date: d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', weekday: 'short' }),
-        name,
+        shortLabel: `${weekdayShort[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`,
         isWorkDay
       });
     }
@@ -1584,6 +1588,11 @@ function aiActionButtonsHtml({ targetTab = null, tabLabel = '', targetMonth = nu
   return btns.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${btns.join('')}</div>` : '';
 }
 
+function fmtSignedEur(val) {
+  if (Math.abs(val) < 0.005) return '0,00 €';
+  return (val > 0 ? '+' : '-') + eur(Math.abs(val));
+}
+
 function fmtSignedHours(val) {
   if (Math.abs(val) < 0.005) return '0,00 h';
   return `${val > 0 ? '+' : ''}${val.toFixed(2).replace('.', ',')} h`;
@@ -1623,7 +1632,7 @@ function answerCalculationQuestion(question) {
     q.includes('autor') ||
     q.includes('desenvolveu')
   ) {
-    aiFollowUps = ['Resumo do mês', 'Julho vs agosto', 'Feriados do mês', 'Média mensal'];
+    aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Julho vs agosto', 'Feriados do mês'];
     if (q.includes('helder') && !q.includes('pedro') && !q.includes('mario')) {
       return `<b>Hélder Carvalho</b> é o criador e programador responsável pelo desenvolvimento do <b>Meu Salário</b> (GitHub: <b>Gundes</b>).`;
     }
@@ -1636,7 +1645,22 @@ function answerCalculationQuestion(question) {
     return `A aplicação <b>Meu Salário</b> foi criada e desenvolvida por <b>Hélder Carvalho</b> (GitHub: <b>Gundes</b>), idealizada por <b>Pedro Macedo</b> e testada por <b>Mário Silva</b>.`;
   }
 
-  // 1. Comparação entre dois meses (ex.: "julho vs agosto", "diferença do mês passado para este")
+  // Rendimento anual referente ao ano que está aberto na aplicação
+  if (q.includes('rendimento anual') || /\banual\b/.test(q) || /\btotal do ano\b/.test(q) || /\bganhei este ano\b/.test(q) || /\bganhei em \d{4}\b/.test(q)) {
+    const openYear = month.getFullYear();
+    const maxM = annualMode === 'elapsed' ? month.getMonth() + 1 : 12;
+    let annualGross = 0, annualNet = 0;
+    for (let mIdx = 1; mIdx <= maxM; mIdx++) {
+      const item = calc(openYear, mIdx);
+      annualGross += item.gross;
+      annualNet += item.net;
+    }
+    const modeLabel = annualMode === 'elapsed' ? 'meses decorridos' : 'ano completo';
+    aiFollowUps = ['Resumo do mês', 'Julho vs agosto', 'Feriados do mês', 'Simular 3h extra'];
+    return `${topAlert}<b>Rendimento anual (${openYear} · ${modeLabel}):</b><br>• <b>Total líquido anual:</b> ${eur(annualNet)}<br>• <b>Total bruto anual:</b> ${eur(annualGross)}${aiActionButtonsHtml({ targetTab: 'annual', tabLabel: 'Ver Rendimento Anual' })}`;
+  }
+
+  // 1. Comparação entre dois meses
   if (mentioned.length >= 2 || /\b(vs|versus|comparar|diferenca entre)\b/.test(q)) {
     const mA = mentioned[0] || { y: new Date(y, m - 2, 1).getFullYear(), m: new Date(y, m - 2, 1).getMonth() + 1, explicit: true };
     const mB = mentioned[1] || { y, m, explicit: true };
@@ -1646,32 +1670,18 @@ function answerCalculationQuestion(question) {
     const lblB = new Date(mB.y, mB.m - 1, 1).toLocaleDateString('pt-PT', { month: 'short', year: 'numeric' });
     const nightA = cA.regularHours + cA.extraNight;
     const nightB = cB.regularHours + cB.extraNight;
-    aiFollowUps = ['Resumo do mês', 'Média mensal', 'Feriados do mês', 'Simular 3h extra'];
+    aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Feriados do mês', 'Simular 3h extra'];
     return `${topAlert}<b>Comparação: ${lblA} vs ${lblB}</b><br>• <b>Líquido:</b> ${eur(cA.net)} → ${eur(cB.net)} (<b>${fmtSignedEur(cB.net - cA.net)}</b>)<br>• <b>Bruto:</b> ${eur(cA.gross)} → ${eur(cB.gross)} (<b>${fmtSignedEur(cB.gross - cA.gross)}</b>)<br>• <b>Noturnas:</b> ${nightA.toFixed(2)}h → ${nightB.toFixed(2)}h (<b>${fmtSignedHours(nightB - nightA)}</b> · ${fmtSignedEur(cB.nightPay - cA.nightPay)})<br>• <b>Suplementar:</b> ${eur(cA.extra)} → ${eur(cB.extra)} (<b>${fmtSignedEur(cB.extra - cA.extra)}</b>)<br>• <b>Faltas:</b> ${cA.absenceHours.toFixed(2)}h → ${cB.absenceHours.toFixed(2)}h (<b>${fmtSignedHours(cB.absenceHours - cA.absenceHours)}</b>)<br>• <b>Subsídios (Férias/Natal):</b> ${eur(cA.subsidy)} → ${eur(cB.subsidy)} (<b>${fmtSignedEur(cB.subsidy - cA.subsidy)}</b>)${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: mB })}`;
   }
 
-  // 2. Conferência de recibo (ex.: "no recibo veio 1420,50 euros liquidos")
-  if (q.includes('recibo') || q.includes('conferir') || q.includes('veio ') || q.includes('recebi na conta')) {
-    const valMatch = q.match(/(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})|\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euros|liquid|brut)?/);
-    const cleanNum = valMatch ? num(valMatch[1].replace(/\s/g, '').replace(/\.(?=\d{3})/g, '')) : 0;
-    if (cleanNum > 50) {
-      const isGross = q.includes('bruto');
-      const appVal = isGross ? c.gross : c.net;
-      const diff = Math.round((cleanNum - appVal) * 100) / 100;
-      const labelType = isGross ? 'bruto' : 'líquido';
-      aiFollowUps = ['Resumo do mês', 'Como calculas o IRS?', 'Ocorrências do mês'];
-      return `${topAlert}<b>Conferência de recibo (${monthLabel} · ${labelType}):</b><br>• <b>Recibo:</b> ${eur(cleanNum)}<br>• <b>App:</b> ${eur(appVal)}<br>• <b>Diferença:</b> <b>${fmtSignedEur(diff)}</b> ${Math.abs(diff) <= 1 ? '(arredondamento normal)' : '(verifica noturnas, subsídio de alimentação ou escalão IRS)'}${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Conferir Detalhe', targetMonth: target })}`;
-    }
-  }
-
-  // 3. Projeção e objetivos (ex.: "quanto preciso de fazer de suplementar para chegar a 1600 euros liquidos?")
+  // 2. Projeção e objetivos
   if (q.includes('chegar a') || q.includes('atingir') || q.includes('preciso de fazer') || q.includes('objetivo') || q.includes('meta')) {
     const goalMatch = q.match(/(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})|\d+(?:[.,]\d{1,2})?)/);
     const goalNet = goalMatch ? num(goalMatch[1].replace(/\s/g, '').replace(/\.(?=\d{3})/g, '')) : 0;
     if (goalNet > 0) {
       const missingNet = Math.round((goalNet - c.net) * 100) / 100;
       if (missingNet <= 0) {
-        aiFollowUps = ['Resumo do mês', 'Simular 3h extra', 'Julho vs agosto', 'Banco de horas'];
+        aiFollowUps = ['Resumo do mês', 'Simular 3h extra', 'Julho vs agosto', 'Rendimento anual'];
         return `${topAlert}Já atingiste a meta em <b>${monthLabel}</b>: o líquido estimado é <b>${eur(c.net)}</b> (+${eur(Math.abs(missingNet))} acima de ${eur(goalNet)}).${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
       }
       const taxableBase = Math.max(0, c.gross - c.subsidy - c.mealExemptPay);
@@ -1681,12 +1691,12 @@ function answerCalculationQuestion(question) {
       const hoursDay = neededGross / (rate * 1.425);
       const hoursNight = neededGross / (rate * 1.925);
       const hoursRest = neededGross / (rate * (+s.shift >= 3 ? 1.925 : 1.7));
-      aiFollowUps = ['Simular 3h extra', 'Resumo do mês', 'Como calculas o suplementar?', 'Banco de horas'];
+      aiFollowUps = ['Simular 3h extra', 'Resumo do mês', 'Como calculas o suplementar?', 'Rendimento anual'];
       return `${topAlert}<b>Meta de ${eur(goalNet)} líquidos em ${monthLabel}:</b><br>• <b>Falta líquido:</b> ${eur(missingNet)} (~<b>${eur(neededGross)}</b> brutos)<br>• <b>Dia útil (1,425x):</b> ~<b>${hoursDay.toFixed(1)} h</b><br>• <b>Noite útil (1,925x):</b> ~<b>${hoursNight.toFixed(1)} h</b><br>• <b>Folga:</b> ~<b>${hoursRest.toFixed(1)} h</b>${aiActionButtonsHtml({ targetTab: 'simulator', tabLabel: 'Abrir Simulador', targetMonth: target })}`;
     }
   }
 
-  // 4. Médias mensais e picos no ano
+  // 3. Médias mensais e picos no ano
   if (q.includes('media') || q.includes('mais horas') || q.includes('mais noturnas') || q.includes('mais suplementar') || q.includes('recorde') || q.includes('maior salario')) {
     const monthsData = [];
     for (let mIdx = 1; mIdx <= 12; mIdx++) {
@@ -1705,16 +1715,14 @@ function answerCalculationQuestion(question) {
     const topNet = [...monthsData].sort((a, b) => b.net - a.net)[0];
     const topNight = [...monthsData].sort((a, b) => b.night - a.night)[0];
     const topExtra = [...monthsData].sort((a, b) => b.extraPay - a.extraPay)[0];
-    aiFollowUps = ['Resumo do mês', 'Julho vs agosto', 'Rendimento anual', 'Feriados do mês'];
+    aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Julho vs agosto', 'Feriados do mês'];
     return `${topAlert}<b>Médias e destaques de ${y}:</b><br>• <b>Média líquida:</b> ${eur(avgNet)} / mês<br>• <b>Média noturnas:</b> ${avgNight.toFixed(2)} h / mês<br>• <b>Maior líquido:</b> ${topNet.name} (${eur(topNet.net)})<br>• <b>Mais noturnas:</b> ${topNight.name} (${topNight.night.toFixed(2)} h)<br>• <b>Mais suplementar:</b> ${topExtra.name} (${eur(topExtra.extraPay)})${aiActionButtonsHtml({ targetTab: 'annual', tabLabel: 'Ver Anual' })}`;
   }
 
-  // 5. Resumo completo do mês numa resposta única
+  // 4. Resumo do mês: apenas Dias de férias usados e Horas FHD usadas quando existirem
   if (q.includes('resumo') || q.includes('tudo deste mes') || q.includes('balanco')) {
-    const vac = vacationStats(y);
-    const hols = periodHolidays(y, m);
     const hasMeal = s.mealAllowance === 'true' && (c.mealPay > 0 || c.mealDays > 0);
-    aiFollowUps = ['Julho vs agosto', 'Conferir recibo', 'Feriados do mês', 'Perfil ativo'];
+    aiFollowUps = ['Rendimento anual', 'Julho vs agosto', 'Feriados do mês', 'Perfil ativo'];
     const lines = [
       `${topAlert}<b>Resumo · ${monthLabel}</b>`,
       `• <b>Líquido:</b> ${eur(c.net)} (Bruto: ${eur(c.gross)})`,
@@ -1724,48 +1732,59 @@ function answerCalculationQuestion(question) {
     if (c.extra > 0 || c.bank > 0) lines.push(`• <b>Suplementar:</b> ${eur(c.extra)} + ${c.bank.toFixed(2)} h banco`);
     if (hasMeal) lines.push(`• <b>Alimentação:</b> ${eur(c.mealPay)} (${c.mealDays.toFixed(2).replace(/\.00$/, '')} d)`);
     if (c.absenceHours > 0 || c.absence > 0) lines.push(`• <b>Faltas:</b> ${c.absenceHours.toFixed(2)} h (-${eur(c.absence + c.shiftDed)})`);
-    lines.push(`• <b>Feriados no período:</b> ${hols.length} | <b>Banco:</b> ${bankSaldo.toFixed(2)} h | <b>Férias:</b> ${vac.left} d`);
+    if (occ.ferias.length) lines.push(`• <b>Dias de férias usados:</b> ${occ.ferias.length}`);
+    if (occ.fhdHours > 0) lines.push(`• <b>Horas FHD usadas:</b> ${occ.fhdHours.toFixed(2)} h`);
     return `${lines.join('<br>')}${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Detalhes', targetMonth: target })}`;
   }
 
-  // 6. Perfil ativo e origem no histórico salarial
+  // 5. Perfil ativo e origem no histórico salarial
   if (q.includes('perfil') || q.includes('escalao') || q.includes('irs jovem') || q.includes('diuturnidad') || q.includes('base ativo') || q.includes('historico')) {
     const prevReg = previousSalaryForMonth(calKey);
     const youthTxt = s.youth === 'true' ? `Sim (${s.youthYear}.º ano · ${Math.round(youthFactor() * 100)}% isenção até ao limite)` : 'Não';
     const maritalTxt = +s.marital === 1 ? 'Casado (1 titular)' : +s.marital === 2 ? 'Casado (2 titulares)' : 'Não casado';
-    aiFollowUps = ['Resumo do mês', 'Valor/hora', 'Regras da app', 'Julho vs agosto'];
+    aiFollowUps = ['Resumo do mês', 'Valor/hora', 'Regras da app', 'Rendimento anual'];
     return `${topAlert}<b>Perfil ativo em ${monthLabel}:</b><br>• <b>Base:</b> ${eur(num(s.base))} (${prevReg ? 'histórico salarial' : 'definições atuais'})<br>• <b>Turno:</b> ${shiftLabel(s.shift)} (divisor ${div}h) | <b>Diut.:</b> ${s.seniority} (${eur(num(s.seniority) * 42.81)})<br>• <b>Fiscal:</b> ${maritalTxt}, ${s.depend} dep. | <b>IRS Jovem:</b> ${youthTxt}${aiActionButtonsHtml({ targetTab: 'settings', tabLabel: 'Abrir Definições', targetMonth: target })}`;
   }
 
-  // 7. Regras e limites usados pela app
+  // 6. Regras e limites usados pela app
   if (q.includes('regra') || q.includes('limite') || q.includes('multiplicador') || q.includes('como funciona')) {
     aiFollowUps = ['Resumo do mês', 'Feriados do mês', 'Simular 3h extra'];
     return `${topAlert}<b>Regras principais do Meu Salário:</b><br>• <b>Período:</b> dia 16 do mês anterior a dia 15 do mês atual.<br>• <b>Noturnas (22:00–07:00):</b> +50% sobre o valor/hora.<br>• <b>Suplementar:</b> 1,425x em dia útil (+0,5x noturno); 1,70x em folga (1.º/2.º/Normal) ou 2,20x na 1.ªh e 1,925x seguintes (3.º/4.º/5.º).<br>• <b>Alimentação:</b> 8,50 €/dia (6,15 € isentos + 2,35 € sujeitos a IRS).<br>• <b>Subsídios:</b> férias (julho) e Natal (novembro) = média bruta dos 3 meses anteriores.<br>• <b>Sugestões:</b> até 5/mês (30,00 € cada).`;
   }
 
-  // 8. Feriados da fábrica no mês consultado
+  // 7. Feriados do mês: apenas dia e Dia Util / Folga
   if (q.includes('feriado') || q.includes('pascoa')) {
     const hols = periodHolidays(y, m);
-    const workHols = hols.filter(h => h.isWorkDay);
-    aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Noturnas do mês', 'Calendário'];
+    aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Rendimento anual', 'Calendário'];
     if (!hols.length) {
-      return `${topAlert}<b>Feriados em ${monthLabel}:</b> não existem feriados entre 16 do mês anterior e 15 deste mês (a Segunda-feira de Páscoa substitui a Sexta-feira Santa).${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
+      return `${topAlert}Sem feriados em ${monthLabel}.${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
     }
-    return `${topAlert}<b>Feriados em ${monthLabel} (${hols.length}):</b><br>${hols.map(h => `• <b>${h.date}</b> — ${escapeHtml(h.name)} (${h.isWorkDay ? 'dia útil · descontado das horas previstas/noturnas' : 'folga'})`).join('<br>')}<br>Impacto: <b>${workHols.length}</b> feriado(s) em dia útil.${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
+    return `${topAlert}${hols.map(h => `• ${h.shortLabel} - ${h.isWorkDay ? 'Dia Util' : 'Folga'}`).join('<br>')}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
   }
 
-  // 9. Simulações rápidas no chat ("e se fizer Xh de extra", "e se faltar X dia")
+  // 8. Simulações rápidas no chat (faltas inclui horas por dia do turno e desconto do subsídio de turno)
   if (q.includes('e se ') || q.includes('simular') || q.includes('se fizer') || q.includes('se faltar')) {
     const matchHours = q.match(/(\d+(?:[.,]\d+)?)\s*h/);
     const matchDays = q.match(/(\d+(?:[.,]\d+)?)\s*dia/);
     if (q.includes('faltar')) {
       const daysCount = matchDays ? num(matchDays[1]) : 1;
-      const hoursPerDay = (+s.shift === 3 || +s.shift === 4) ? 7.5 : +s.shift === 5 ? 6.6 : 8;
-      const lostBase = Math.round(daysCount * hoursPerDay * rate * 100) / 100;
+      const hoursPerDay = Math.round((div / 5) * 100) / 100;
+      const missedHours = Math.round(daysCount * hoursPerDay * 100) / 100;
+      const lostBase = Math.round(missedHours * rate * 100) / 100;
+      const monthlyShiftPay = +s.shift === 0 ? 0 : (num(s.base) + num(s.seniority) * 42.81) * 0.1;
+      const workDaysInPeriod = (() => {
+        let count = 0;
+        for (let dIter = new Date(y, m - 2, 16), endIter = new Date(y, m - 1, 15); dIter <= endIter; dIter.setDate(dIter.getDate() + 1)) {
+          if (!rest(dIter) && !rules?.holidays?.[key(dIter)] && schedule(dIter)) count += 1;
+        }
+        return count;
+      })();
+      const periodHours = workDaysInPeriod * hoursPerDay;
+      const lostShift = periodHours > 0 ? Math.round((monthlyShiftPay * missedHours / periodHours) * 100) / 100 : 0;
       const lostMeal = s.mealAllowance === 'true' && s.mealAllowanceDays === 'all' && c.mealPay > 0 ? Math.round(daysCount * MEAL_ALLOWANCE_PER_DAY * 100) / 100 : 0;
-      const totalLost = lostBase + lostMeal;
-      aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Simular 3h extra', 'Banco de horas'];
-      return `${topAlert}<b>Faltar ${daysCount} dia(s) em ${monthLabel}: -${eur(totalLost)} brutos</b>.<br>• Base: -${eur(lostBase)} (${(daysCount * hoursPerDay).toFixed(2)}h × ${eur(rate)})${lostMeal ? `<br>• Alimentação: -${eur(lostMeal)}` : ''}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Ir para Calendário', targetMonth: target })}`;
+      const totalLost = Math.round((lostBase + lostShift + lostMeal) * 100) / 100;
+      aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Simular 3h extra', 'Rendimento anual'];
+      return `${topAlert}<b>Faltar ${daysCount} dia(s) em ${monthLabel}: -${eur(totalLost)} brutos.</b><br>• Base: -${eur(lostBase)} (${missedHours.toFixed(2)}h × ${eur(rate)})<br>• Desconto subsídio de turno: -${eur(lostShift)}${lostMeal ? `<br>• Alimentação: -${eur(lostMeal)}` : ''}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Ir para Calendário', targetMonth: target })}`;
     }
     const simH = matchHours ? num(matchHours[1]) : 3;
     const isRest = q.includes('folga');
@@ -1776,24 +1795,24 @@ function answerCalculationQuestion(question) {
     const irsDelta = Math.round(extraGross * effRate * 100) / 100;
     const ssDelta = Math.round(extraGross * 0.11 * 100) / 100;
     const extraNet = Math.max(0, extraGross - irsDelta - ssDelta);
-    aiFollowUps = ['E se faltar 1 dia?', 'Resumo do mês', 'Regras da app', 'Banco de horas'];
+    aiFollowUps = ['E se faltar 1 dia?', 'Resumo do mês', 'Regras da app', 'Rendimento anual'];
     return `${topAlert}<b>+${simH}h extra em ${monthLabel} (${isRest ? 'folga' : 'dia útil'}):</b><br>• <b>Bruto:</b> +${eur(extraGross)} (${simH}h × ${eur(rate)} × ${mult}x)<br>• <b>Líquido aprox.:</b> +${eur(extraNet)} (após SS 11% e IRS ${(effRate * 100).toFixed(1).replace('.', ',')}%)<br>• <i>Nota: +0,5x se apanhar 22:00–07:00.</i>${aiActionButtonsHtml({ targetTab: 'simulator', tabLabel: 'Abrir Simulador', targetMonth: target })}`;
   }
 
-  // 10. Ocorrências do mês
+  // 9. Ocorrências do mês
   if (q.includes('ocorrencia') || q.includes('que dias') || q.includes('quantas faltas') || q.includes('quantos dias')) {
-    aiFollowUps = ['Resumo do mês', 'Feriados do mês', 'Simular 3h extra', 'Banco de horas'];
+    aiFollowUps = ['Resumo do mês', 'Feriados do mês', 'Simular 3h extra', 'Rendimento anual'];
     return `${topAlert}<b>Ocorrências em ${monthLabel}:</b><br>• <b>Suplementar:</b> ${occ.extras.length ? occ.extras.join(', ') : 'nenhum'}<br>• <b>Faltas / FHD:</b> ${occ.faltas.length ? occ.faltas.join(', ') : 'nenhuma'}<br>• <b>Férias:</b> ${occ.ferias.length ? occ.ferias.join(', ') : 'nenhuma'}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
   }
 
-  // 11. Passo a passo de cálculo (inclui sempre o salário base no IRS e omite alimentação se não existir)
+  // 10. Passo a passo de cálculo (inclui sempre o salário base no IRS e omite alimentação se não existir)
   if (q.includes('como chegaste') || q.includes('como calculas') || q.includes('passo a passo') || q.includes('explica')) {
     if (q.includes('noturn')) {
       aiFollowUps = ['Como calculas o IRS?', 'Noturnas do mês', 'Feriados do mês', 'Resumo do mês'];
       return `${topAlert}<b>Cálculo das noturnas (${monthLabel}):</b><br>• <b>Salário base:</b> ${eur(c.base)} (${shiftLabel(s.shift)}, valor/hora ${eur(rate)})<br>• <b>Horas regulares:</b> ${c.regularHours.toFixed(2)} h × ${eur(rate)} × 0,5 = <b>${eur(c.nightPay)}</b>${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
     }
     if (q.includes('suplementar') || q.includes('extra')) {
-      aiFollowUps = ['Simular 3h extra', 'Regras da app', 'Banco de horas', 'Resumo do mês'];
+      aiFollowUps = ['Simular 3h extra', 'Regras da app', 'Rendimento anual', 'Resumo do mês'];
       return `${topAlert}<b>Cálculo do suplementar (${monthLabel}):</b><br>• <b>Salário base:</b> ${eur(c.base)} (hora base ${eur(rate)})<br>• <b>Pago:</b> ${eur(c.extra)} (${c.extraDays} dia(s)) | <b>Banco:</b> ${c.bank.toFixed(2)} h${aiActionButtonsHtml({ targetTab: 'simulator', tabLabel: 'Abrir Simulador', targetMonth: target })}`;
     }
     const prevRef = new Date(y, m - 2, 1);
@@ -1811,11 +1830,11 @@ function answerCalculationQuestion(question) {
     if (c.suggestionPay > 0) compParts.push(`sugestões ${eur(c.suggestionPay)}`);
     if (c.absence > 0) compParts.push(`faltas -${eur(c.absence)}`);
     if (c.shiftDed > 0) compParts.push(`ajuste turno -${eur(c.shiftDed)}`);
-    aiFollowUps = ['Resumo do mês', 'Perfil ativo', 'Conferir recibo'];
+    aiFollowUps = ['Resumo do mês', 'Perfil ativo', 'Rendimento anual'];
     return `${topAlert}<b>Passo a passo do IRS (${eur(c.irs)}) em ${monthLabel}:</b><br>1. <b>Base tributável sem noturnas (${eur(baseWithoutNight)}):</b> inclui ${compParts.join(' · ')}.<br>2. <b>Noturnas 16–${prevEnd}/${mmPrev} (${eur(c.prevHalfNightPay)}):</b> taxa ~${c.prevNightRatePct}% = <b>${eur(c.prevNightIrs)}</b>.<br>3. <b>Noturnas 01–15/${mmCurr} (${eur(c.currHalfNightPay)}):</b> taxa ~${c.currNightRatePct}% = <b>${eur(c.currNightIrs)}</b>.<br>4. <b>Total IRS:</b> <b>${eur(c.irs)}</b> | <b>SS (11%):</b> <b>${eur(c.ss)}</b>${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
   }
 
-  // 12. Subsídio de alimentação detalhado
+  // 11. Subsídio de alimentação detalhado
   if (q.includes('alimentacao') || q.includes('8,5') || q.includes('8.5') || q.includes('6,15') || q.includes('2,35')) {
     aiFollowUps = ['Resumo do mês', 'Como calculas o IRS?', 'Ocorrências do mês', 'Regras da app'];
     const modeLabel = MEAL_DAY_OPTIONS.find(o => o.value === s.mealAllowanceDays)?.label || 'Todos os dias';
@@ -1844,18 +1863,18 @@ function answerCalculationQuestion(question) {
   }
 
   if (q.includes('suplementar') || q.includes('extra')) {
-    aiFollowUps = ['Simular 3h extra', 'Regras da app', 'Banco de horas', 'Ocorrências do mês'];
+    aiFollowUps = ['Simular 3h extra', 'Regras da app', 'Rendimento anual', 'Ocorrências do mês'];
     return `${topAlert}<b>Suplementar em ${monthLabel}:</b> <b>${eur(c.extra)}</b> pagos (${c.extraDays} dia(s)) + <b>${c.bank.toFixed(2)} h</b> em banco.${aiActionButtonsHtml({ targetTab: 'simulator', tabLabel: 'Abrir Simulador', targetMonth: target })}`;
   }
 
   if (q.includes('banco') || q.includes('fhd')) {
-    aiFollowUps = ['Ocorrências do mês', 'Simular 3h extra', 'Férias', 'Resumo do mês'];
+    aiFollowUps = ['Ocorrências do mês', 'Simular 3h extra', 'Rendimento anual', 'Resumo do mês'];
     return `${topAlert}<b>Banco de horas: ${bankSaldo.toFixed(2)} h</b><br>• Entram horas de suplementar marcadas para banco/manuais; saem horas com <b>FHD</b> no calendário.${aiActionButtonsHtml({ targetTab: 'bank', tabLabel: 'Abrir Banco de Horas' })}`;
   }
 
   if (q.includes('ferias') || q.includes('natal') || q.includes('subsidio') || q.includes('subiu')) {
     const vac = vacationStats(y);
-    aiFollowUps = ['Resumo do mês', 'Julho vs agosto', 'Feriados do mês', 'Regras da app'];
+    aiFollowUps = ['Resumo do mês', 'Julho vs agosto', 'Feriados do mês', 'Rendimento anual'];
     const subTxt = c.subsidy > 0
       ? `<b>Subsídio em ${monthLabel}: ${eur(c.subsidy)}</b> (média bruta dos 3 meses anteriores).`
       : `<b>Sem subsídio extra em ${monthLabel}</b> (pagos em julho e novembro).`;
@@ -1863,17 +1882,17 @@ function answerCalculationQuestion(question) {
   }
 
   if (q.includes('irs') || q.includes('seguranca social') || q.includes('desconto') || q.includes('liquido') || q.includes('limpo') || q.includes('salario') || q.includes('bruto') || q.includes('recebi')) {
-    aiFollowUps = ['Resumo do mês', 'Julho vs agosto', 'Conferir recibo', 'Como calculas o IRS?'];
+    aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Julho vs agosto', 'Como calculas o IRS?'];
     return `${topAlert}<b>Salário em ${monthLabel}:</b><br>• <b>Líquido:</b> ${eur(c.net)}<br>• <b>Bruto:</b> ${eur(c.gross)} | <b>SS:</b> ${eur(c.ss)} | <b>IRS:</b> ${eur(c.irs)}${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
   }
 
   if (q.includes('falta')) {
-    aiFollowUps = ['Ocorrências do mês', 'E se faltar 1 dia?', 'Resumo do mês', 'Banco de horas'];
+    aiFollowUps = ['Ocorrências do mês', 'E se faltar 1 dia?', 'Resumo do mês', 'Rendimento anual'];
     return `${topAlert}<b>Faltas em ${monthLabel}: ${c.absenceHours.toFixed(2)} h</b> (-${eur(c.absence)} base e -${eur(c.shiftDed)} subs. turno).${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
   }
 
-  aiFollowUps = ['Resumo do mês', 'Julho vs agosto', 'Feriados do mês', 'Quem criou a app?'];
-  return `Não consigo calcular esse pedido. Pergunta sobre salários, comparação de meses, feriados, alimentação, conferência de recibo, metas, regras ou quem criou a app.`;
+  aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Feriados do mês', 'Quem criou a app?'];
+  return `Não consigo calcular esse pedido. Pergunta sobre salários, rendimento anual, comparação de meses, feriados, alimentação, metas, regras ou quem criou a app.`;
 }
 
 function renderAiAssistant() {
@@ -2221,382 +2240,3 @@ function about() {
       version: '10.3',
       notes: [
         ['Add', 'Opção de subsídio de alimentação nas Definições (8,50 € por dia), com escolha de 1, 2, 3, 4 ou Todos os dias.'],
-        ['Add', 'Envio anónimo de sugestões de melhoria ligado diretamente ao Google Sheets.']
-      ]
-    },
-    {
-      version: '10.2',
-      notes: [
-        ['Improve', 'Banco de horas focado na entrada manual de horas (ex.: saldo inicial), com saídas geridas diretamente pelo FHD no calendário.']
-      ]
-    },
-    {
-      version: '10.1',
-      notes: [
-        ['Improve', 'Histórico salarial simplificado com opção expansível "+ Mais opções" (diuturnidades, turno, dependentes e estado civil).'],
-        ['Improve', 'Definições e Acerca da aplicação mantidos separados no menu.']
-      ]
-    },
-    {
-      version: '10.0',
-      notes: [
-        ['Add', 'Novo Turno Normal (segunda a sexta, sem subsídio de turno).'],
-        ['Add', 'Menu completo acessível ao clicar no logótipo em cima à esquerda.'],
-        ['Add', 'Separadores dedicados para Banco de Horas, Férias, Simulador de Trabalho Suplementar e Sugestões.'],
-        ['Add', 'Assistente IA integrado para esclarecer dúvidas sobre os cálculos da aplicação.']
-      ]
-    },
-    { version: '9.8', notes: [['Fix', 'Substituído o feriado da Sexta-feira Santa pela Segunda-feira de Páscoa no calendário da fábrica.'], ['Fix', 'Corrigida a contagem noturna nas transições entre férias e feriados, incluindo Natal e jornadas que atravessam a meia-noite.']] },
-    { version: '9.7', notes: [['Improve', 'Calendário com marcação diagonal de faltas remuneradas por horas e trabalho suplementar inferior a 3 horas.'], ['Improve', 'Duas ocorrências no mesmo dia com cores distintas.']] },
-    { version: '9.6', notes: [['Add', 'Seleção múltipla de faltas com retribuição por dia completo ou por horas.'], ['Add', 'Botão de reposição geral da aplicação com dupla confirmação.']] },
-    {
-      version: '9.5',
-      notes: [
-        ['Add', 'Contadores de visualizações totais e visitantes únicos com Google Analytics 4.'],
-        ['Add', 'Atualização diária automática das estatísticas.'],
-        ['Add', 'Consentimento para estatísticas de utilização.'],
-        ['Improve', 'Contadores posicionados acima do Histórico de versões.'],
-        ['Improve', 'Credenciais protegidas em GitHub Secrets.']
-      ]
-    }
-  ];
-  const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
-  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3 · Horizon 🌅</b><p class="muted">Versão 11.3.1</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
-}
-
-function bindBankEvents() {
-  const bManual = $('#bankManualForm');
-  if (bManual) {
-    bManual.onsubmit = e => {
-      e.preventDefault();
-      const f = Object.fromEntries(new FormData(e.target).entries());
-      const hours = Number(f.hours);
-      if (!f.date || !Number.isFinite(hours) || hours <= 0 || hours > 999) return alert('Indica uma data e horas válidas.');
-      state.bankManual.push({ date: f.date, hours, note: f.note || '' });
-      save();
-      render();
-    };
-  }
-  document.querySelectorAll('[data-remove-manual]').forEach(b => b.onclick = () => {
-    if (!confirm('Eliminar esta adição manual?')) return;
-    const i = Number(b.dataset.removeManual);
-    const old = state.bankManual[i];
-    const balance = bankLedger().reduce((n, x) => n + x.hours, 0);
-    if (balance - num(old.hours) < -1e-8) return alert('Não podes eliminar esta adição: o banco de horas ficaria com saldo negativo.');
-    state.bankManual.splice(i, 1);
-    save();
-    render();
-  });
-}
-
-function render() {
-  try {
-    applyInterface();
-    bindHeaderLogoMenu();
-    const v = $('#view');
-    if (!v) return;
-    const views = {
-      home,
-      calendar,
-      salary,
-      compare: compareShiftsView,
-      bank: bankView,
-      vacations: vacationsView,
-      simulator: simulatorView,
-      annual,
-      feedback: feedbackView,
-      settings,
-      about
-    };
-    const viewFn = views[tab] || home;
-    v.innerHTML = viewFn();
-
-    v.querySelectorAll('[data-move]').forEach(b => b.onclick = () => {
-      month = new Date(month.getFullYear(), month.getMonth() + Number(b.dataset.move), 1);
-      render();
-    });
-    v.querySelectorAll('[data-tab]').forEach(b => {
-      b.onclick = () => {
-        tab = b.dataset.tab;
-        render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      };
-      if (b.hasAttribute('tabindex')) {
-        b.onkeydown = ev => {
-          if (ev.key === 'Enter' || ev.key === ' ') {
-            ev.preventDefault();
-            tab = b.dataset.tab;
-            render();
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }
-        };
-      }
-    });
-    v.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
-      if (multiSelect && tab === 'calendar') {
-        const k = b.dataset.day;
-        if (selectedDays.has(k)) selectedDays.delete(k);
-        else selectedDays.add(k);
-        render();
-      } else {
-        showDay(b.dataset.day);
-      }
-    });
-
-    if (tab === 'compare') {
-      const selA = $('#compareShiftA');
-      const selB = $('#compareShiftB');
-      const btnDetails = $('#toggleCompareDetails');
-      if (selA) selA.onchange = e => { compareShiftA = e.target.value; render(); };
-      if (selB) selB.onchange = e => { compareShiftB = e.target.value; render(); };
-      if (btnDetails) btnDetails.onclick = () => { compareDetailsOpen = !compareDetailsOpen; render(); };
-    }
-
-    if (tab === 'simulator') {
-      const sim = $('#simulate');
-      if (sim) sim.onclick = simulateExtra;
-    }
-
-    if (tab === 'bank') {
-      bindBankEvents();
-    }
-
-    if (tab === 'vacations') {
-      const vac = $('#vacationAllowance');
-      if (vac) vac.onchange = e => {
-        state.vacationAllowance[month.getFullYear()] = Number(e.target.value);
-        save();
-        render();
-      };
-    }
-
-    if (tab === 'feedback') {
-      const fbForm = $('#appFeedbackForm');
-      if (fbForm) {
-        fbForm.onsubmit = async ev => {
-          ev.preventDefault();
-          const data = Object.fromEntries(new FormData(ev.target).entries());
-          const msg = (data.message || '').trim();
-          if (!msg) return;
-          const submitBtn = ev.target.querySelector('button[type="submit"]');
-          if (submitBtn) submitBtn.disabled = true;
-          const entry = {
-            date: new Date().toLocaleDateString('pt-PT'),
-            category: data.category || 'Outro',
-            area: data.area || 'Geral',
-            message: msg,
-            sentRemote: false
-          };
-          if (FEEDBACK_ENDPOINT) {
-            try {
-              await fetch(FEEDBACK_ENDPOINT, {
-                method: 'POST',
-                mode: 'no-cors',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ ...entry, appVersion: '11.3.1' })
-              });
-              entry.sentRemote = true;
-            } catch {}
-          }
-          state.appFeedback.push(entry);
-          save();
-          render();
-          const st = $('#feedbackStatus');
-          if (st) st.innerHTML = '<p style="color:#0f6b4e;font-weight:700">Obrigado! A tua sugestão foi registada com sucesso!</p>';
-        };
-      }
-    }
-
-    if (tab === 'calendar') {
-      const multi = $('#multiMode');
-      if (multi) multi.onchange = e => { multiSelect = e.target.checked; if (!multiSelect) selectedDays.clear(); render(); };
-      const clear = $('#multiClear');
-      if (clear) clear.onclick = () => { selectedDays.clear(); render(); };
-      const multiStatus = $('#multiStatus'), paidScope = $('#multiPaidScope');
-      const togglePaid = () => {
-        const paid = $('#multiPaidFields'), hours = $('#multiPaidHours'), extraBox = $('#multiExtraFields');
-        if (paid) paid.style.display = multiStatus?.value === 'Falta com retribuição' ? '' : 'none';
-        if (hours) hours.style.display = multiStatus?.value === 'Falta com retribuição' && paidScope?.value === 'Horas' ? '' : 'none';
-        if (extraBox) extraBox.style.display = multiStatus?.value === 'Trabalho suplementar' ? '' : 'none';
-      };
-      if (multiStatus) multiStatus.onchange = togglePaid;
-      if (paidScope) paidScope.onchange = togglePaid;
-      togglePaid();
-
-      const apply = $('#multiApply');
-      if (apply) apply.onclick = () => {
-        if (!selectedDays.size) return alert('Seleciona os dias primeiro.');
-        const status = $('#multiStatus').value;
-        const details = {};
-        if (status === 'Falta com retribuição') {
-          details.absenceScope = paidScope.value;
-          if (details.absenceScope === 'Horas') {
-            details.absenceStart = $('#multiPaidStart').value;
-            details.absenceDuration = $('#multiPaidDuration').value;
-            if (!Number.isFinite(hval(details.absenceStart)) || num(details.absenceDuration) <= 0 || num(details.absenceDuration) > 24) {
-              return alert('Indica uma hora de início e uma duração válidas.');
-            }
-          }
-        } else if (status === 'Trabalho suplementar') {
-          details.extraStart = $('#multiExtraStart').value;
-          details.duration = $('#multiExtraDuration').value;
-          details.breakPunch = Boolean($('#multiExtraPause')?.checked);
-          details.payment = $('#multiExtraPayment').value;
-          if (!Number.isFinite(hval(details.extraStart)) || num(details.duration) <= 0 || num(details.duration) > 24) {
-            return alert('Indica uma hora de início e uma duração válidas.');
-          }
-        }
-        const result = applyDays(status, [...selectedDays], details);
-        if (!result.ok) return alert(result.msg);
-        selectedDays.clear();
-        multiSelect = false;
-        render();
-      };
-
-      const mBtn = $('#calendarMonthly'), yBtn = $('#calendarYearly');
-      if (mBtn) mBtn.onclick = () => { calendarAnnual = false; render(); };
-      if (yBtn) yBtn.onclick = () => { calendarAnnual = true; render(); };
-
-      const rMonth = $('#resetMonth');
-      if (rMonth) rMonth.onclick = resetMonth;
-
-      const k = mk(month.getFullYear(), month.getMonth() + 1);
-      if (!calendarAnnual) {
-        const minus = $('#minus'), plus = $('#plus');
-        if (minus) minus.onclick = () => { state.suggestions[k] = Math.max(0, num(state.suggestions[k]) - 1); save(); render(); };
-        if (plus) plus.onclick = () => { state.suggestions[k] = Math.min(5, num(state.suggestions[k]) + 1); save(); render(); };
-      }
-    }
-
-    if (tab === 'annual') {
-      v.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { annualMode = b.dataset.mode; render(); });
-    }
-
-    if (tab === 'settings') {
-      const resetButton = $('#resetAll');
-      if (resetButton) resetButton.onclick = resetAll;
-
-      const toggleExtraBtn = $('#togglePrevExtra');
-      if (toggleExtraBtn) {
-        toggleExtraBtn.onclick = () => {
-          prevExtraOpen = !prevExtraOpen;
-          render();
-        };
-      }
-
-      const prevForm = $('#prevSalaryForm');
-      if (prevForm) {
-        prevForm.onsubmit = ev => {
-          ev.preventDefault();
-          const formData = new FormData(ev.target);
-          const chosenMonths = formData.getAll('prevMonths');
-          const res = addPreviousSalary(
-            formData.get('base'),
-            formData.get('shift') ?? state.settings.shift,
-            formData.get('seniority') ?? state.settings.seniority,
-            chosenMonths,
-            {
-              depend: formData.get('depend') ?? state.settings.depend,
-              marital: formData.get('marital') ?? state.settings.marital
-            }
-          );
-          if (!res.ok) return alert(res.msg);
-          prevExtraOpen = false;
-          render();
-        };
-      }
-      document.querySelectorAll('[data-delete-prev]').forEach(b => b.onclick = () => {
-        if (!confirm('Eliminar este registo de salário base anterior?')) return;
-        state.previousSalaries.splice(Number(b.dataset.deletePrev), 1);
-        save();
-        render();
-      });
-
-      const mealSel = $('#mealAllowance');
-      const toggleMealDays = () => {
-        const wrap = $('#mealDaysWrap');
-        if (wrap && mealSel) wrap.classList.toggle('hidden', mealSel.value !== 'true');
-      };
-      if (mealSel) mealSel.onchange = toggleMealDays;
-      toggleMealDays();
-
-      const update = () => {
-        const yf = $('#youthFields'), ySel = $('#youth');
-        if (yf && ySel) yf.classList.toggle('hidden', ySel.value !== 'true');
-      };
-      const ySel = $('#youth');
-      if (ySel) ySel.onchange = update;
-      update();
-
-      const sForm = $('#settingsForm');
-      if (sForm) {
-        sForm.onsubmit = x => {
-          x.preventDefault();
-          const raw = Object.fromEntries(new FormData(x.target).entries());
-          raw.shift = VALID_SHIFTS.includes(+raw.shift) ? String(+raw.shift) : state.settings.shift;
-          raw.mealAllowance = raw.mealAllowance === 'true' ? 'true' : 'false';
-          if (!['1', '2', '3', '4', 'all'].includes(String(raw.mealAllowanceDays))) {
-            raw.mealAllowanceDays = 'all';
-          }
-          state.settings = { ...state.settings, ...raw };
-          save();
-          tab = 'home';
-          render();
-        };
-      }
-
-      const exp = $('#export');
-      if (exp) {
-        exp.onclick = () => {
-          const a = document.createElement('a');
-          const u = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
-          a.href = u;
-          a.download = 'meusalario-backup.json';
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(u), 2000);
-        };
-      }
-
-      const imp = $('#import');
-      if (imp) {
-        imp.onchange = async x => {
-          try {
-            const f = x.target.files[0];
-            if (!f) return;
-            const d = JSON.parse(await f.text());
-            if (!d.settings || !d.days) throw Error('Formato inválido');
-            state.settings = { ...state.settings, ...d.settings };
-            state.days = d.days;
-            state.suggestions = d.suggestions || {};
-            state.bankUsage = Array.isArray(d.bankUsage) ? d.bankUsage : [];
-            state.bankManual = Array.isArray(d.bankManual) ? d.bankManual : [];
-            state.vacationAllowance = d.vacationAllowance || {};
-            state.previousSalaries = Array.isArray(d.previousSalaries) ? d.previousSalaries : [];
-            state.appFeedback = Array.isArray(d.appFeedback) ? d.appFeedback : [];
-            normalizePreviousSalaries();
-            save();
-            render();
-            alert('Dados importados.');
-          } catch (e) {
-            alert('Erro: ' + e.message);
-          }
-        };
-      }
-    }
-
-    renderAiAssistant();
-  } catch (err) {
-    const v = $('#view');
-    if (v) v.innerHTML = `<div class="card"><h2>Aviso</h2><p>Ocorreu um erro ao renderizar: ${escapeHtml(err?.message || String(err))}</p><button type="button" class="primary" onclick="location.reload()">Recarregar</button></div>`;
-  }
-}
-
-render();
-fetch('rules.json?v=5.5')
-  .then(r => { if (!r.ok) throw Error('Regras não encontradas'); return r.json(); })
-  .then(x => { rules = { ...DEFAULT_RULES, ...x, holidays: factoryHolidays(x.holidays) }; render(); })
-  .catch(() => { rules = { ...DEFAULT_RULES, holidays: factoryHolidays(DEFAULT_RULES.holidays) }; render(); });
-
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(console.warn);
-}
