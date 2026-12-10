@@ -484,7 +484,7 @@ function addPreviousSalary(base, shift, seniority, months, extraOpts = {}) {
     return { ok: false, msg: `Já existe um registo de base antigo para o(s) mês(es): ${conflicts.join(', ')}. Não é permitido criar mais do que um registo por mês.` };
   }
   const rec = {
-    id: String(Date.now()) + Math.random().toString(36).slice(2, 6)),
+    id: String(Date.now()) + Math.random().toString(36).slice(2, 6),
     base: String(baseVal),
     shift: String(shiftVal),
     seniority: String(senVal),
