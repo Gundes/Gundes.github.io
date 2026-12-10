@@ -1598,6 +1598,71 @@ function fmtSignedHours(val) {
   return `${val > 0 ? '+' : ''}${val.toFixed(2).replace('.', ',')} h`;
 }
 
+// Regras de simulação de faltas na IA exclusivamente para 3.º, 4.º e 5.º turno (sem pausas).
+const SHIFT_ABSENCE_DAYS = {
+  3: [
+    { dayKey: 'segunda', label: 'Segunda', hours: 6.5, window: '23:00–05:30' },
+    { dayKey: 'terca', label: 'Terça', hours: 6.5, window: '23:00–05:30' },
+    { dayKey: 'quarta', label: 'Quarta', hours: 6.5, window: '23:00–05:30' },
+    { dayKey: 'quinta', label: 'Quinta', hours: 6.5, window: '23:00–05:30' },
+    { dayKey: 'sexta', label: 'Sexta', hours: 8.0, window: '23:00–07:00' }
+  ],
+  4: [
+    { dayKey: 'sabado', label: 'Sábado', hours: 9.0 },
+    { dayKey: 'domingo', label: 'Domingo', hours: 9.0 },
+    { dayKey: 'segunda', label: 'Segunda', hours: 6.5 },
+    { dayKey: 'terca', label: 'Terça', hours: 6.5 },
+    { dayKey: 'quarta', label: 'Quarta', hours: 6.5 }
+  ],
+  5: [
+    { dayKey: 'quinta', label: 'Quinta', hours: 6.5, window: '23:00–05:30' },
+    { dayKey: 'sexta', label: 'Sexta', hours: 6.5, window: '23:00–05:30' },
+    { dayKey: 'sabado', label: 'Sábado', hours: 10.0, window: '19:30–06:00' },
+    { dayKey: 'domingo', label: 'Domingo', hours: 10.0, window: '19:30–06:00' }
+  ]
+};
+
+function detectShiftAbsenceDay(normalizedQ, shiftNum) {
+  const options = SHIFT_ABSENCE_DAYS[shiftNum] || [];
+  for (const opt of options) {
+    const token = opt.dayKey === 'terca' ? /\bter(?:ca|ça)\b/ : new RegExp(`\\b${opt.dayKey}\\b`);
+    if (token.test(normalizedQ)) return opt;
+  }
+  return null;
+}
+
+function isShiftAbsenceFollowUp(normalizedQ, shiftNum) {
+  if (![3, 4, 5].includes(shiftNum)) return false;
+  if (detectShiftAbsenceDay(normalizedQ, shiftNum)) return true;
+  const prevBot = [...aiMessages].reverse().find(m => m.role === 'bot')?.text || '';
+  const prevNorm = prevBot.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return prevNorm.includes('em que dia vai faltar') && /\b(segunda|terca|terça|quarta|quinta|sexta|sabado|sábado|domingo)\b/.test(normalizedQ);
+}
+
+function formatShiftAbsenceResult({ daysCount, dayOpt, shiftNum, monthLabel, rate, s, c, y, m, topAlert, target }) {
+  const hoursPerDay = dayOpt.hours;
+  const missedHours = Math.round(daysCount * hoursPerDay * 100) / 100;
+  const lostBase = Math.round(missedHours * rate * 100) / 100;
+  const monthlyShiftPay = shiftNum === 0 ? 0 : (num(s.base) + num(s.seniority) * 42.81) * 0.1;
+
+  const workDaysInPeriod = (() => {
+    let count = 0;
+    for (let dIter = new Date(y, m - 2, 16), endIter = new Date(y, m - 1, 15); dIter <= endIter; dIter.setDate(dIter.getDate() + 1)) {
+      if (!rest(dIter) && !rules?.holidays?.[key(dIter)] && schedule(dIter)) count += 1;
+    }
+    return count;
+  })();
+  const defaultHoursPerDay = Math.round((shiftDivisor(shiftNum) / 5) * 100) / 100;
+  const periodHours = workDaysInPeriod * defaultHoursPerDay;
+  const lostShift = periodHours > 0 ? Math.round((monthlyShiftPay * missedHours / periodHours) * 100) / 100 : 0;
+  const lostMeal = s.mealAllowance === 'true' && s.mealAllowanceDays === 'all' && c.mealPay > 0 ? Math.round(daysCount * MEAL_ALLOWANCE_PER_DAY * 100) / 100 : 0;
+  const totalLost = Math.round((lostBase + lostShift + lostMeal) * 100) / 100;
+
+  aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Simular 3h extra', 'Rendimento anual'];
+  const windowInfo = dayOpt.window ? ` (${dayOpt.window})` : '';
+  return `${topAlert}<b>Faltar ${daysCount} dia(s) (${dayOpt.label}${windowInfo} · ${shiftNum}° turno) em ${monthLabel}: -${eur(totalLost)} brutos.</b><br>• Base: -${eur(lostBase)} (${missedHours.toFixed(2)}h × ${eur(rate)})<br>• Desconto subsídio de turno: -${eur(lostShift)}${lostMeal ? `<br>• Alimentação: -${eur(lostMeal)}` : ''}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Ir para Calendário', targetMonth: target })}`;
+}
+
 // Respostas curtas, diretas e estruturadas em português de Portugal
 function answerCalculationQuestion(question) {
   const rawQ = String(question || '').trim();
@@ -1762,16 +1827,38 @@ function answerCalculationQuestion(question) {
     return `${topAlert}${hols.map(h => `• ${h.shortLabel} - ${h.isWorkDay ? 'Dia Util' : 'Folga'}`).join('<br>')}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
   }
 
-  // 8. Simulações rápidas no chat (faltas inclui horas por dia do turno e desconto do subsídio de turno)
-  if (q.includes('e se ') || q.includes('simular') || q.includes('se fizer') || q.includes('se faltar')) {
+  // 8. Simulações rápidas no chat
+  const shiftNum = +s.shift;
+  if (q.includes('e se ') || q.includes('simular') || q.includes('se fizer') || q.includes('se faltar') || isShiftAbsenceFollowUp(q, shiftNum)) {
     const matchHours = q.match(/(\d+(?:[.,]\d+)?)\s*h/);
     const matchDays = q.match(/(\d+(?:[.,]\d+)?)\s*dia/);
-    if (q.includes('faltar')) {
+    if (q.includes('faltar') || isShiftAbsenceFollowUp(q, shiftNum)) {
       const daysCount = matchDays ? num(matchDays[1]) : 1;
+      if ([3, 4, 5].includes(shiftNum)) {
+        const chosenDay = detectShiftAbsenceDay(q, shiftNum);
+        const shiftOpts = SHIFT_ABSENCE_DAYS[shiftNum];
+        if (!chosenDay) {
+          aiFollowUps = shiftOpts.map(dOpt => `Faltar ${daysCount} dia(s) na ${dOpt.label}`);
+          return `${topAlert}Para o <b>${shiftNum}° turno</b>, em que dia vai faltar?`;
+        }
+        return formatShiftAbsenceResult({
+          daysCount,
+          dayOpt: chosenDay,
+          shiftNum,
+          monthLabel,
+          rate,
+          s,
+          c,
+          y,
+          m,
+          topAlert,
+          target
+        });
+      }
       const hoursPerDay = Math.round((div / 5) * 100) / 100;
       const missedHours = Math.round(daysCount * hoursPerDay * 100) / 100;
       const lostBase = Math.round(missedHours * rate * 100) / 100;
-      const monthlyShiftPay = +s.shift === 0 ? 0 : (num(s.base) + num(s.seniority) * 42.81) * 0.1;
+      const monthlyShiftPay = shiftNum === 0 ? 0 : (num(s.base) + num(s.seniority) * 42.81) * 0.1;
       const workDaysInPeriod = (() => {
         let count = 0;
         for (let dIter = new Date(y, m - 2, 16), endIter = new Date(y, m - 1, 15); dIter <= endIter; dIter.setDate(dIter.getDate() + 1)) {
@@ -1788,7 +1875,7 @@ function answerCalculationQuestion(question) {
     }
     const simH = matchHours ? num(matchHours[1]) : 3;
     const isRest = q.includes('folga');
-    const mult = isRest ? (+s.shift >= 3 ? 1.925 : 1.7) : 1.425;
+    const mult = isRest ? (shiftNum >= 3 ? 1.925 : 1.7) : 1.425;
     const extraGross = Math.round(simH * rate * mult * 100) / 100;
     const baseWithoutSub = Math.max(0, c.gross - c.subsidy - c.mealExemptPay);
     const effRate = effectiveTaxRateFor(baseWithoutSub);
@@ -2216,7 +2303,7 @@ function about() {
       version: '11.3',
       notes: [
         ['Add', 'Comparação direta de dois meses no chat do Assistente de Cálculos (ex.: "julho vs agosto" ou "diferença do mês passado para este"), médias e picos anuais, consulta de feriados da fábrica no mês e respostas sobre perfil ativo e regras da aplicação.'],
-        ['Add', 'Persistência do histórico do chat durante a sessão entre mudanças de ecrã, botão Limpar na conversa, atalhos para mudar o mês ativo e abrir o ecrã relevante, conferência de recibo no chat e simulação de objetivos líquidos e horas/faltas.'],
+        ['Add', 'Persistência do histórico do chat durante a sessão entre mudanças de ecrã, botão Limpar na conversa, atalhos para mudar o mês ativo e abrir o ecrã relevante e simulação de objetivos líquidos e horas/faltas.'],
         ['Improve', 'Passo a passo do IRS na IA passa a incluir o salário base (e respetivas parcelas ativas), omitindo o subsídio de alimentação quando não há subsídio no período.'],
         ['Improve', 'Detalhes do vencimento e Início passam a ocultar rubricas a zero (diuturnidades, subsídio de alimentação sem valor, prémio 4.º turno, noturnas suplementares, trabalho suplementar pago, sugestões, faltas e ajuste de turno).'],
         ['Improve', 'Respostas do Assistente de Cálculos reestruturadas em português de Portugal de forma mais curta, direta e estruturada.']
