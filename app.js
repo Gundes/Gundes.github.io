@@ -172,20 +172,69 @@ function schedule(d) {
     }
     return null;
   }
-  const found = Array.isArray(rules?.schedules) ? rules.schedules.find(x => x.shift === s && x.weekday === w) : null;
-  if (found) return found;
+  return Array.isArray(rules?.schedules) ? rules.schedules.find(x => x.shift === s && x.weekday === w) : null;
+}
+
+function shiftJourneyWindow(d) {
+  const s = +state.settings.shift, w = weekday(d);
+  if (rules?.holidays?.[key(d)]) return null;
+  const sh = schedule(d);
   if (s === 5) {
-    // 5.º turno: 4 jornadas (23h qui -> 06h sex, 23h sex -> 06h sáb, 19:30 sáb -> 06h dom, 19:30 dom -> 06h seg)
-    if (w === 4 || w === 5) return { shift: 5, weekday: w, start: 23, end: 30, breakHours: 0, night: 7 };
-    if (w === 6 || w === 7) return { shift: 5, weekday: w, start: 19.5, end: 30, breakHours: 0, night: 7 };
+    if (w === 4 || w === 5) return { start: 23, end: 30, breakHours: 0 };
+    if (w === 6 || w === 7) return { start: 19.5, end: 30, breakHours: 0 };
     return null;
   }
   if (s === 4) {
-    // 4.º turno: sáb, dom, seg, ter, qua
-    if ([6, 7, 1, 2, 3].includes(w)) return { shift: 4, weekday: w, start: 23, end: 30, breakHours: 0, night: 7 };
+    if (rest(d)) return null;
+    if (sh && sh.end > sh.start) return { start: sh.start, end: sh.end, breakHours: sh.breakHours || 0 };
+    if (w === 6 || w === 7) return { start: 19.5, end: 30, breakHours: 0 };
+    if (w >= 1 && w <= 3) return { start: 23, end: 30, breakHours: 0 };
     return null;
   }
-  return null;
+  if (s === 3) {
+    if (rest(d)) return null;
+    if (sh && sh.end > sh.start) return { start: sh.start, end: sh.end, breakHours: sh.breakHours || 0 };
+    if (w >= 1 && w <= 4) return { start: 23, end: 30, breakHours: 0 };
+    if (w === 5) return { start: 23, end: 32.5, breakHours: 0 };
+    return null;
+  }
+  if (rest(d) || !sh || sh.end <= sh.start) return null;
+  return { start: sh.start, end: sh.end, breakHours: sh.breakHours || 0 };
+}
+
+function absenceOverlapInWindow(entryOriginDate, entry, winStart, winEnd) {
+  if (!entry || entry.status !== 'Falta' || rules?.holidays?.[key(entryOriginDate)]) return 0;
+  if (entry.absenceScope === 'Horas') {
+    let a = hval(entry.absenceStart), dur = num(entry.absenceDuration);
+    if (!Number.isFinite(a) || dur <= 0) return 0;
+    const sh0 = schedule(entryOriginDate);
+    if (sh0 && sh0.start >= 19 && a < 12) a += 24;
+    return Math.max(0, Math.min(winEnd, a + dur) - Math.max(winStart, a));
+  }
+  if (entry.absenceFullMode === 'Jornada de trabalho') {
+    const jw = shiftJourneyWindow(entryOriginDate);
+    if (!jw || jw.end <= jw.start) return 0;
+    const overlap = Math.max(0, Math.min(winEnd, jw.end) - Math.max(winStart, jw.start));
+    if (overlap <= 0) return 0;
+    const totalLen = Math.max(0.25, jw.end - jw.start);
+    const breakDed = (jw.breakHours || 0) * (overlap / totalLen);
+    return Math.max(0, overlap - breakDed);
+  }
+  // Dia civil: apenas o dia civil da falta (00h–24h na origem, ou após meia-noite se houver continuação de turno na origem)
+  const sh = schedule(entryOriginDate);
+  if (!sh || sh.end <= sh.start) return 0;
+  const overlap = Math.max(0, Math.min(winEnd, sh.end) - Math.max(winStart, sh.start));
+  if (overlap <= 0) return 0;
+  let ded = 0;
+  if (sh.end > 24 && sh.shift !== 3) {
+    ded += Math.max(0, Math.min(Math.min(winEnd, sh.end), 24.5) - Math.max(Math.max(winStart, sh.start), 24));
+  }
+  if (sh.breakHours) {
+    const daySpan = Math.max(0.25, Math.min(24, sh.end) - Math.max(0, sh.start));
+    const inDayOverlap = Math.max(0, Math.min(Math.min(winEnd, 24), sh.end) - Math.max(Math.max(winStart, 0), sh.start));
+    if (daySpan > 0 && inDayOverlap > 0) ded += (sh.breakHours * (inDayOverlap / daySpan));
+  }
+  return Math.max(0, overlap - ded);
 }
 
 const clock = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
@@ -237,70 +286,18 @@ function paidAbsenceWindow(d, e) {
   return [Math.max(sh.start, start), Math.min(sh.end, start + duration)];
 }
 
-// Calcula horas de falta no dia civil `d` (00:00 a 24:00), suportando "Dia civil" e "Jornada de trabalho".
 function absenceHoursOnDate(d) {
-  const k = key(d), entry = baseEntry(k);
   const prev = new Date(d);
   prev.setDate(prev.getDate() - 1);
-  const prevKey = key(prev), prevEntry = baseEntry(prevKey);
-
+  const kCurr = key(d), kPrev = key(prev);
+  const eCurr = baseEntry(kCurr), ePrev = baseEntry(kPrev);
   let total = 0;
-
-  // 1) Falta registada no próprio dia `d`
-  if (entry.status === 'Falta' && !rules?.holidays?.[k]) {
-    const sh = schedule(d);
-    const mode = entry.absenceMode || 'Jornada de trabalho';
-    if (sh && sh.end > sh.start) {
-      if (mode === 'Dia civil') {
-        // Dia civil `d` entre 00:00 e 24:00: porção do turno de `d` que cai dentro de [0, 24]
-        const startOnD = Math.max(0, Math.min(24, sh.start));
-        const endOnD = Math.max(0, Math.min(24, sh.end));
-        if (endOnD > startOnD) {
-          let h = endOnD - startOnD;
-          if (sh.breakHours) h -= Math.min(h, sh.breakHours);
-          total += Math.max(0, h);
-        }
-      } else {
-        // Jornada de trabalho iniciada no dia `d` (inclui continuação após 24:00 no dia seguinte, se este não for feriado)
-        const next = new Date(d);
-        next.setDate(next.getDate() + 1);
-        const nextKey = key(next);
-        const startOnD = Math.max(0, Math.min(24, sh.start));
-        const endOnD = Math.max(0, Math.min(24, sh.end));
-        if (endOnD > startOnD) {
-          let h = endOnD - startOnD;
-          if (sh.breakHours) h -= Math.min(h, sh.breakHours);
-          total += Math.max(0, h);
-        }
-        if (sh.end > 24 && !rules?.holidays?.[nextKey]) {
-          const spilloverEnd = Math.min(48, sh.end) - 24;
-          if (spilloverEnd > 0) {
-            let hNext = spilloverEnd;
-            if (sh.shift !== 3) hNext -= Math.min(hNext, 0.5);
-            total += Math.max(0, hNext);
-          }
-        }
-      }
-    }
+  if (eCurr.status === 'Falta') {
+    total += absenceOverlapInWindow(d, eCurr, 0, 24);
   }
-
-  // 2) Continuação no dia civil `d` (00:00 a 24:00) de uma "Jornada de trabalho" iniciada no dia anterior `prev`
-  if (
-    prevEntry.status === 'Falta' &&
-    (prevEntry.absenceMode || 'Jornada de trabalho') === 'Jornada de trabalho' &&
-    !rules?.holidays?.[k]
-  ) {
-    const prior = schedule(prev);
-    if (prior && prior.end > 24) {
-      const spilloverEnd = Math.min(48, prior.end) - 24;
-      if (spilloverEnd > 0) {
-        let hSpill = spilloverEnd;
-        if (prior.shift !== 3) hSpill -= Math.min(hSpill, 0.5);
-        total += Math.max(0, hSpill);
-      }
-    }
+  if (ePrev.status === 'Falta') {
+    total += absenceOverlapInWindow(prev, ePrev, 24, 48);
   }
-
   return Math.round(total * 100) / 100;
 }
 
@@ -375,6 +372,7 @@ function applyDays(status, keys, details = {}) {
     return { ok: false, msg: 'Existem registos nos dias ' + conflicts.join(', ') + '. Edita-os individualmente ou limpa-os primeiro.' };
   }
   for (const k of keys) {
+    const extraDetails = (status === 'Falta com retribuição' || status === 'Falta') ? details : {};
     const entry = status === 'Trabalho suplementar'
       ? {
           status: 'Trabalho suplementar',
@@ -383,11 +381,7 @@ function applyDays(status, keys, details = {}) {
           breakPunch: Boolean(details.breakPunch),
           payment: details.payment || 'Receber dinheiro'
         }
-      : {
-          status,
-          ...(status === 'Falta' ? { absenceMode: details.absenceMode || 'Dia civil' } : {}),
-          ...(status === 'Falta com retribuição' ? details : {})
-        };
+      : { status, ...extraDetails };
     state.days[k] = { entries: [entry] };
   }
   save();
@@ -398,12 +392,14 @@ function regular(d, e) {
   const sh = schedule(d);
   if (!sh || rest(d) || rules?.holidays?.[key(d)]) return 0;
   const begin = sh.start;
+  const jw = (e && e.status === 'Falta' && e.absenceFullMode === 'Jornada de trabalho') ? shiftJourneyWindow(d) : null;
   let n = 0;
   for (let t = begin; t < sh.end - 1e-8; t += 0.25) {
     const size = Math.min(0.25, sh.end - t), mid = t + size / 2, actual = new Date(d);
     if (mid >= 24) actual.setDate(actual.getDate() + 1);
     const actualKey = key(actual), dayStatus = baseEntry(actualKey).status;
     if (rules?.holidays?.[actualKey] || dayStatus === 'Falta' || !night(mid)) continue;
+    if (jw && mid >= jw.start && mid < jw.end) continue;
     const paid = paidAbsenceWindow(d, e);
     if (paid && mid >= paid[0] && mid < paid[1]) continue;
     if (fhdIntervals(d).some(([a, b]) => mid >= a && mid < b)) continue;
@@ -418,7 +414,7 @@ function regular(d, e) {
       let deducted = 0;
       for (let t = pauseStart; t < pauseEnd - 1e-8; t += 0.25) {
         const size = Math.min(0.25, pauseEnd - t), mid = t + size / 2;
-        if (night(mid) && !(paid && mid >= paid[0] && mid < paid[1]) && !fhdIntervals(d).some(([a, b]) => mid >= a && mid < b)) deducted += size;
+        if (night(mid) && !(jw && mid >= jw.start && mid < jw.end) && !(paid && mid >= paid[0] && mid < paid[1]) && !fhdIntervals(d).some(([a, b]) => mid >= a && mid < b)) deducted += size;
       }
       n -= Math.min(n, deducted);
     }
@@ -568,7 +564,7 @@ function addPreviousSalary(base, shift, seniority, months, extraOpts = {}) {
     return { ok: false, msg: `Já existe um registo de base antigo para o(s) mês(es): ${conflicts.join(', ')}. Não é permitido criar mais do que um registo por mês.` };
   }
   const rec = {
-    id: String(Date.now()) + Math.random().toString(36).slice(2, 6)),
+    id: String(Date.now()) + Math.random().toString(36).slice(2, 6),
     base: String(baseVal),
     shift: String(shiftVal),
     seniority: String(senVal),
@@ -939,11 +935,6 @@ function fmtSignedEur(val) {
   return (val > 0 ? '+' : '-') + eur(Math.abs(val));
 }
 
-function fmtSignedHours(val) {
-  if (Math.abs(val) < 0.005) return '0,00 h';
-  return `${val > 0 ? '+' : ''}${val.toFixed(2).replace('.', ',')} h`;
-}
-
 function compareShiftsView() {
   const y = month.getFullYear(), m = month.getMonth() + 1;
   const sA = VALID_SHIFTS.includes(+compareShiftA) ? String(+compareShiftA) : state.settings.shift;
@@ -1294,7 +1285,7 @@ function feedbackView() {
 
 function dayTileStyle(k) {
   const entries = dayEntries(k);
-  const partialAbsence = entries.some(e => e.status === 'Falta com retribuição' && e.absenceScope === 'Horas');
+  const partialAbsence = entries.some(e => (e.status === 'Falta com retribuição' || e.status === 'Falta') && e.absenceScope === 'Horas');
   const extra = entries.filter(e => e.status === 'Trabalho suplementar');
   const extraHours = extra.reduce((n, e) => n + Math.max(0, num(e.duration) - (e.breakPunch === true ? 0.5 : 0)), 0);
   const partialExtra = extraHours > 0 && extraHours < 3;
@@ -1346,12 +1337,25 @@ function calendar() {
         <option>Falta com retribuição</option>
         <option>Trabalho suplementar</option>
       </select>
-      <div id="multiAbsenceModeBox" style="display:none">
-        <label>Tipo de falta</label>
-        <select id="multiAbsenceMode">
-          <option value="Dia civil">Dia civil</option>
-          <option value="Jornada de trabalho">Jornada de trabalho</option>
+      <div id="multiAbsenceBox" style="display:none">
+        <label>Período da falta</label>
+        <select id="multiAbsenceScope">
+          <option value="Dia completo">Dia completo</option>
+          <option value="Horas">Horas</option>
         </select>
+        <div id="multiAbsenceFullModeWrap">
+          <label>Tipo de dia completo</label>
+          <select id="multiAbsenceFullMode">
+            <option value="Dia civil">Dia civil</option>
+            <option value="Jornada de trabalho">Jornada de trabalho</option>
+          </select>
+        </div>
+        <div id="multiAbsenceHoursWrap" style="display:none">
+          <label>Hora de início da falta</label>
+          <input id="multiAbsenceStart" type="time">
+          <label>Duração da falta (horas)</label>
+          <input id="multiAbsenceDuration" inputmode="decimal" value="1">
+        </div>
       </div>
       <div id="multiPaidFields" style="display:none">
         <label>Período da falta</label>
@@ -1558,9 +1562,13 @@ function periodOccurrences(y, m) {
     const k = key(d);
     const label = d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' });
     const entry = baseEntry(k);
-    if (entry.status === 'Falta' || entry.status === 'Falta com retribuição') {
-      const modeTxt = entry.status === 'Falta' && entry.absenceMode ? ` · ${entry.absenceMode}` : '';
-      faltas.push(`${label} (${entry.status}${modeTxt})`);
+    if (entry.status === 'Falta') {
+      const modeLabel = entry.absenceScope === 'Horas'
+        ? `${num(entry.absenceDuration)}h`
+        : (entry.absenceFullMode === 'Jornada de trabalho' ? 'Jornada de trabalho' : 'Dia civil');
+      faltas.push(`${label} (Falta · ${modeLabel})`);
+    } else if (entry.status === 'Falta com retribuição') {
+      faltas.push(`${label} (${entry.status})`);
     }
     if (entry.status === 'FHD') faltas.push(`${label} (FHD)`);
     if (entry.status === 'Férias') ferias.push(label);
@@ -1662,6 +1670,11 @@ function aiActionButtonsHtml({ targetTab = null, tabLabel = '', targetMonth = nu
     btns.push(`<button type="button" data-ai-nav="${targetTab}" style="border:0;border-radius:10px;padding:6px 11px;background:var(--primary,#123d70);color:#fff;font-size:11.5px;font-weight:700;cursor:pointer">${escapeHtml(tabLabel)}</button>`);
   }
   return btns.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${btns.join('')}</div>` : '';
+}
+
+function fmtSignedHours(val) {
+  if (Math.abs(val) < 0.005) return '0,00 h';
+  return `${val > 0 ? '+' : ''}${val.toFixed(2).replace('.', ',')} h`;
 }
 
 // Regras de simulação de faltas na IA exclusivamente para 3.º, 4.º e 5.º turno (sem pausas; +30m refeição na hora de saída).
@@ -2137,8 +2150,12 @@ function showDay(k) {
   let editing = -1;
 
   function labelEntry(e) {
-    if (e.status === 'Falta') return 'Falta · ' + (e.absenceMode === 'Jornada de trabalho' ? 'Jornada de trabalho' : 'Dia civil');
     if (e.status === 'FHD') return 'FHD · ' + (e.fhdStart && e.fhdEnd ? e.fhdStart + '–' + e.fhdEnd : 'entrada ' + (e.arrival || '?'));
+    if (e.status === 'Falta') {
+      if (e.absenceScope === 'Horas') return 'Falta · ' + (e.absenceDuration || '?') + ' h';
+      const mode = e.absenceFullMode === 'Jornada de trabalho' ? 'Jornada de trabalho' : 'Dia civil';
+      return 'Falta · Dia completo (' + mode + ')';
+    }
     if (e.status === 'Falta com retribuição') return 'Falta com retribuição · ' + (e.absenceScope === 'Horas' ? (e.absenceDuration || '?') + ' h' : 'dia completo');
     if (e.status === 'Trabalho suplementar') return 'Trabalho suplementar · ' + (e.extraStart || '?') + ' · ' + (e.duration || '?') + ' h';
     return e.status;
@@ -2153,7 +2170,7 @@ function showDay(k) {
 
   function draw(form = false) {
     const entries = dayEntries(k), e = editing >= 0 ? entries[editing] || {} : {};
-    box.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><h2>${d.toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })}</h2><p>Entrada prevista: ${expected}</p><h3>Registos do dia</h3>${list()}${form ? `<form id="dayForm"><label>Tipo de registo</label><select id="status" name="status">${['Falta', 'Falta com retribuição', 'Férias', 'FHD', 'Trabalho suplementar'].map(x => `<option ${x === e.status ? 'selected' : ''}>${x}</option>`).join('')}</select><div id="absenceModeBox"><label>Tipo de falta</label><select name="absenceMode" id="absenceMode"><option value="Dia civil" ${e.absenceMode !== 'Jornada de trabalho' ? 'selected' : ''}>Dia civil</option><option value="Jornada de trabalho" ${e.absenceMode === 'Jornada de trabalho' ? 'selected' : ''}>Jornada de trabalho</option></select></div><div id="paidAbsence"><label>Período da falta</label><select name="absenceScope" id="absenceScope"><option ${e.absenceScope !== 'Horas' ? 'selected' : ''}>Dia completo</option><option ${e.absenceScope === 'Horas' ? 'selected' : ''}>Horas</option></select><div id="paidHours"><label>Hora de início da falta</label><input type="time" name="absenceStart" value="${escapeHtml(e.absenceStart || (!rest(d) && sh ? clock(sh.start) : ''))}"><label>Duração da falta (horas)</label><input name="absenceDuration" inputmode="decimal" value="${escapeHtml(e.absenceDuration || '1')}"></div></div><div id="fhd"><label>Início das horas FHD</label><input type="time" name="fhdStart" value="${escapeHtml(e.fhdStart || (!rest(d) && sh ? clock(sh.start) : ''))}"><label>Fim das horas FHD</label><input type="time" name="fhdEnd" value="${escapeHtml(e.fhdEnd || e.arrival || '00:00')}"></div><div id="extra"><label>Hora de início</label><input type="time" name="extraStart" value="${escapeHtml(e.extraStart || '23:00')}"><label>Duração total de presença (horas)</label><input name="duration" inputmode="decimal" value="${escapeHtml(e.duration || '6,5')}"><label><input type="checkbox" name="breakPunch" ${e.breakPunch === true ? 'checked' : ''}> Descontar 30 minutos de pausa</label><label>Destino</label><select name="payment"><option ${e.payment !== 'Banco de horas' ? 'selected' : ''}>Receber dinheiro</option><option ${e.payment === 'Banco de horas' ? 'selected' : ''}>Banco de horas</option></select></div><label>Observações</label><textarea name="note" maxlength="500" rows="3" style="width:100%;border-radius:10px;padding:10px;resize:vertical">${escapeHtml(e.note || '')}</textarea><button class="primary" type="submit">Guardar registo</button><button class="secondary" type="button" id="back">Voltar</button></form>` : '<button class="primary" id="addEntry">+ Adicionar registo</button><button class="secondary" id="closeDay">Fechar</button>'}</div>`;
+    box.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><h2>${d.toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })}</h2><p>Entrada prevista: ${expected}</p><h3>Registos do dia</h3>${list()}${form ? `<form id="dayForm"><label>Tipo de registo</label><select id="status" name="status">${['Falta', 'Falta com retribuição', 'Férias', 'FHD', 'Trabalho suplementar'].map(x => `<option ${x === e.status ? 'selected' : ''}>${x}</option>`).join('')}</select><div id="absenceBox"><label>Período da falta</label><select name="absenceScope" id="absenceScope"><option value="Dia completo" ${e.absenceScope !== 'Horas' ? 'selected' : ''}>Dia completo</option><option value="Horas" ${e.absenceScope === 'Horas' ? 'selected' : ''}>Horas</option></select><div id="absenceFullModeWrap"><label>Tipo de dia completo</label><select name="absenceFullMode" id="absenceFullMode"><option value="Dia civil" ${e.absenceFullMode !== 'Jornada de trabalho' ? 'selected' : ''}>Dia civil</option><option value="Jornada de trabalho" ${e.absenceFullMode === 'Jornada de trabalho' ? 'selected' : ''}>Jornada de trabalho</option></select></div><div id="absenceHoursWrap"><label>Hora de início da falta</label><input type="time" name="absenceStart" value="${escapeHtml(e.absenceStart || (!rest(d) && sh ? clock(sh.start) : ''))}"><label>Duração da falta (horas)</label><input name="absenceDuration" inputmode="decimal" value="${escapeHtml(e.absenceDuration || '1')}"></div></div><div id="paidAbsence"><label>Período da falta</label><select name="paidAbsenceScope" id="paidAbsenceScope"><option ${e.absenceScope !== 'Horas' ? 'selected' : ''}>Dia completo</option><option ${e.absenceScope === 'Horas' ? 'selected' : ''}>Horas</option></select><div id="paidHours"><label>Hora de início da falta</label><input type="time" name="paidAbsenceStart" value="${escapeHtml(e.absenceStart || (!rest(d) && sh ? clock(sh.start) : ''))}"><label>Duração da falta (horas)</label><input name="paidAbsenceDuration" inputmode="decimal" value="${escapeHtml(e.absenceDuration || '1')}"></div></div><div id="fhd"><label>Início das horas FHD</label><input type="time" name="fhdStart" value="${escapeHtml(e.fhdStart || (!rest(d) && sh ? clock(sh.start) : ''))}"><label>Fim das horas FHD</label><input type="time" name="fhdEnd" value="${escapeHtml(e.fhdEnd || e.arrival || '00:00')}"></div><div id="extra"><label>Hora de início</label><input type="time" name="extraStart" value="${escapeHtml(e.extraStart || '23:00')}"><label>Duração total de presença (horas)</label><input name="duration" inputmode="decimal" value="${escapeHtml(e.duration || '6,5')}"><label><input type="checkbox" name="breakPunch" ${e.breakPunch === true ? 'checked' : ''}> Descontar 30 minutos de pausa</label><label>Destino</label><select name="payment"><option ${e.payment !== 'Banco de horas' ? 'selected' : ''}>Receber dinheiro</option><option ${e.payment === 'Banco de horas' ? 'selected' : ''}>Banco de horas</option></select></div><label>Observações</label><textarea name="note" maxlength="500" rows="3" style="width:100%;border-radius:10px;padding:10px;resize:vertical">${escapeHtml(e.note || '')}</textarea><button class="primary" type="submit">Guardar registo</button><button class="secondary" type="button" id="back">Voltar</button></form>` : '<button class="primary" id="addEntry">+ Adicionar registo</button><button class="secondary" id="closeDay">Fechar</button>'}</div>`;
 
     box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editing = Number(b.dataset.edit); draw(true); });
     box.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => {
@@ -2177,14 +2194,19 @@ function showDay(k) {
     const select = box.querySelector('#status');
     function fields() {
       const v = select.value;
-      box.querySelector('#absenceModeBox').classList.toggle('hidden', v !== 'Falta');
+      const isFalta = v === 'Falta';
+      const absScopeVal = box.querySelector('#absenceScope').value;
+      box.querySelector('#absenceBox').classList.toggle('hidden', !isFalta);
+      box.querySelector('#absenceFullModeWrap').classList.toggle('hidden', !isFalta || absScopeVal !== 'Dia completo');
+      box.querySelector('#absenceHoursWrap').classList.toggle('hidden', !isFalta || absScopeVal !== 'Horas');
       box.querySelector('#fhd').classList.toggle('hidden', v !== 'FHD');
       box.querySelector('#paidAbsence').classList.toggle('hidden', v !== 'Falta com retribuição');
-      box.querySelector('#paidHours').classList.toggle('hidden', v !== 'Falta com retribuição' || box.querySelector('#absenceScope').value !== 'Horas');
+      box.querySelector('#paidHours').classList.toggle('hidden', v !== 'Falta com retribuição' || box.querySelector('#paidAbsenceScope').value !== 'Horas');
       box.querySelector('#extra').classList.toggle('hidden', v !== 'Trabalho suplementar');
     }
     select.onchange = fields;
     box.querySelector('#absenceScope').onchange = fields;
+    box.querySelector('#paidAbsenceScope').onchange = fields;
     fields();
     box.querySelector('#back').onclick = () => draw(false);
 
@@ -2192,11 +2214,43 @@ function showDay(k) {
       ev.preventDefault();
       const formEl = ev.target, a = Object.fromEntries(new FormData(formEl).entries());
       a.breakPunch = formEl.querySelector('[name=breakPunch]').checked;
-      if (a.status === 'Falta' && !a.absenceMode) a.absenceMode = 'Dia civil';
 
-      if (a.status === 'Falta com retribuição' && a.absenceScope === 'Horas' && (!Number.isFinite(hval(a.absenceStart)) || num(a.absenceDuration) <= 0 || num(a.absenceDuration) > 24)) {
-        return alert('Indica hora de início e duração válidas.');
+      if (a.status === 'Falta') {
+        if (a.absenceScope === 'Horas') {
+          if (!Number.isFinite(hval(a.absenceStart)) || num(a.absenceDuration) <= 0 || num(a.absenceDuration) > 24) {
+            return alert('Indica hora de início e duração válidas.');
+          }
+          delete a.absenceFullMode;
+        } else {
+          a.absenceScope = 'Dia completo';
+          a.absenceFullMode = a.absenceFullMode === 'Jornada de trabalho' ? 'Jornada de trabalho' : 'Dia civil';
+          delete a.absenceStart;
+          delete a.absenceDuration;
+        }
+        delete a.paidAbsenceScope;
+        delete a.paidAbsenceStart;
+        delete a.paidAbsenceDuration;
+      } else if (a.status === 'Falta com retribuição') {
+        a.absenceScope = a.paidAbsenceScope || 'Dia completo';
+        a.absenceStart = a.paidAbsenceStart;
+        a.absenceDuration = a.paidAbsenceDuration;
+        delete a.absenceFullMode;
+        delete a.paidAbsenceScope;
+        delete a.paidAbsenceStart;
+        delete a.paidAbsenceDuration;
+        if (a.absenceScope === 'Horas' && (!Number.isFinite(hval(a.absenceStart)) || num(a.absenceDuration) <= 0 || num(a.absenceDuration) > 24)) {
+          return alert('Indica hora de início e duração válidas.');
+        }
+      } else {
+        delete a.absenceScope;
+        delete a.absenceFullMode;
+        delete a.absenceStart;
+        delete a.absenceDuration;
+        delete a.paidAbsenceScope;
+        delete a.paidAbsenceStart;
+        delete a.paidAbsenceDuration;
       }
+
       if (a.status === 'FHD') {
         if (!Number.isFinite(hval(a.fhdStart)) || !Number.isFinite(hval(a.fhdEnd))) return alert('Indica o início e fim do FHD');
         const start = hval(a.fhdStart), end = hval(a.fhdEnd), sh0 = schedule(d);
@@ -2356,15 +2410,9 @@ function applyInterface() {
 function about() {
   const releases = [
     {
-      version: '11.3.2',
-      notes: [
-        ['Add', 'Ao escolher Falta no calendário (dia único ou seleção múltipla), abre a opção para escolher entre Dia civil (00:00 às 24:00 do dia marcado) e Jornada de trabalho (jornada do turno, incluindo as 4 jornadas do 5.º turno, 4.º turno e 3.º turno).'],
-        ['Improve', 'Atualização do cálculo de horas de falta para refletir a distinção entre dia civil e jornada de trabalho.']
-      ]
-    },
-    {
       version: '11.3',
       notes: [
+        ['Add', 'Na marcação de Falta com Dia completo no calendário, nova caixa para escolher entre Dia civil (00:00–24:00) e Jornada de trabalho (com cálculo por jornada nos turnos 3.º, 4.º e 5.º).'],
         ['Add', 'Comparação direta de dois meses no chat do Assistente de Cálculos (ex.: "julho vs agosto" ou "diferença do mês passado para este"), médias e picos anuais, consulta de feriados da fábrica no mês e respostas sobre perfil ativo e regras da aplicação.'],
         ['Add', 'Persistência do histórico do chat durante a sessão entre mudanças de ecrã, botão Limpar na conversa, atalhos para mudar o mês ativo e abrir o ecrã relevante e simulação de objetivos líquidos e horas/faltas.'],
         ['Improve', 'Passo a passo do IRS na IA passa a incluir o salário base (e respetivas parcelas ativas), omitindo o subsídio de alimentação quando não há subsídio no período.'],
@@ -2581,16 +2629,22 @@ function render() {
       if (multi) multi.onchange = e => { multiSelect = e.target.checked; if (!multiSelect) selectedDays.clear(); render(); };
       const clear = $('#multiClear');
       if (clear) clear.onclick = () => { selectedDays.clear(); render(); };
-      const multiStatus = $('#multiStatus'), paidScope = $('#multiPaidScope');
+      const multiStatus = $('#multiStatus'), absScope = $('#multiAbsenceScope'), paidScope = $('#multiPaidScope');
       const togglePaid = () => {
-        const absenceBox = $('#multiAbsenceModeBox');
+        const stVal = multiStatus?.value;
+        const absBox = $('#multiAbsenceBox');
+        const absFullWrap = $('#multiAbsenceFullModeWrap');
+        const absHoursWrap = $('#multiAbsenceHoursWrap');
         const paid = $('#multiPaidFields'), hours = $('#multiPaidHours'), extraBox = $('#multiExtraFields');
-        if (absenceBox) absenceBox.style.display = multiStatus?.value === 'Falta' ? '' : 'none';
-        if (paid) paid.style.display = multiStatus?.value === 'Falta com retribuição' ? '' : 'none';
-        if (hours) hours.style.display = multiStatus?.value === 'Falta com retribuição' && paidScope?.value === 'Horas' ? '' : 'none';
-        if (extraBox) extraBox.style.display = multiStatus?.value === 'Trabalho suplementar' ? '' : 'none';
+        if (absBox) absBox.style.display = stVal === 'Falta' ? '' : 'none';
+        if (absFullWrap) absFullWrap.style.display = stVal === 'Falta' && absScope?.value === 'Dia completo' ? '' : 'none';
+        if (absHoursWrap) absHoursWrap.style.display = stVal === 'Falta' && absScope?.value === 'Horas' ? '' : 'none';
+        if (paid) paid.style.display = stVal === 'Falta com retribuição' ? '' : 'none';
+        if (hours) hours.style.display = stVal === 'Falta com retribuição' && paidScope?.value === 'Horas' ? '' : 'none';
+        if (extraBox) extraBox.style.display = stVal === 'Trabalho suplementar' ? '' : 'none';
       };
       if (multiStatus) multiStatus.onchange = togglePaid;
+      if (absScope) absScope.onchange = togglePaid;
       if (paidScope) paidScope.onchange = togglePaid;
       togglePaid();
 
@@ -2600,7 +2654,17 @@ function render() {
         const status = $('#multiStatus').value;
         const details = {};
         if (status === 'Falta') {
-          details.absenceMode = $('#multiAbsenceMode')?.value || 'Dia civil';
+          details.absenceScope = absScope?.value || 'Dia completo';
+          if (details.absenceScope === 'Horas') {
+            details.absenceStart = $('#multiAbsenceStart').value;
+            details.absenceDuration = $('#multiAbsenceDuration').value;
+            if (!Number.isFinite(hval(details.absenceStart)) || num(details.absenceDuration) <= 0 || num(details.absenceDuration) > 24) {
+              return alert('Indica uma hora de início e uma duração válidas.');
+            }
+          } else {
+            details.absenceScope = 'Dia completo';
+            details.absenceFullMode = $('#multiAbsenceFullMode')?.value === 'Jornada de trabalho' ? 'Jornada de trabalho' : 'Dia civil';
+          }
         } else if (status === 'Falta com retribuição') {
           details.absenceScope = paidScope.value;
           if (details.absenceScope === 'Horas') {
