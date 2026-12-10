@@ -1803,18 +1803,12 @@ function simulateExtra() {
   const rate = (num(s.base) + num(s.seniority) * 42.81) * 12 / (div * 52);
   const payment = $('#simPayment').value;
   const result = supplement(d, { status: 'Trabalho suplementar', extraStart: start, duration: String(duration), breakPunch: $('#simPause').checked, payment }, rate);
-  const baseline = calc(), grossDelta = result.pay;
-  const baseWithoutSubsidy = Math.max(0, baseline.gross - baseline.subsidy - baseline.mealExemptPay);
-  const effRate = effectiveTaxRateFor(baseWithoutSubsidy);
-  const irsDelta = Math.round(grossDelta * effRate * 100) / 100;
-  const ssDelta = Math.round(grossDelta * 0.11 * 100) / 100;
-  const netDelta = Math.max(0, grossDelta - irsDelta - ssDelta);
+  const grossDelta = result.pay;
   $('#simResult').innerHTML =
     '<div class="row"><span>Tipo de dia</span><strong>' + (rest(d) ? 'Folga' : 'Trabalho') + '</strong></div>' +
     row('Horas noturnas', result.night.toFixed(2) + ' h') +
     row('Banco de horas', result.bank.toFixed(2) + ' h') +
-    row('Valor bruto adicional', eur(grossDelta)) +
-    row('Impacto líquido aproximado', eur(netDelta));
+    row('Valor bruto adicional', eur(grossDelta));
 }
 
 function resetAll() {
