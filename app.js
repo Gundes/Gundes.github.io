@@ -2240,3 +2240,382 @@ function about() {
       version: '10.3',
       notes: [
         ['Add', 'Opção de subsídio de alimentação nas Definições (8,50 € por dia), com escolha de 1, 2, 3, 4 ou Todos os dias.'],
+        ['Add', 'Envio anónimo de sugestões de melhoria ligado diretamente ao Google Sheets.']
+      ]
+    },
+    {
+      version: '10.2',
+      notes: [
+        ['Improve', 'Banco de horas focado na entrada manual de horas (ex.: saldo inicial), com saídas geridas diretamente pelo FHD no calendário.']
+      ]
+    },
+    {
+      version: '10.1',
+      notes: [
+        ['Improve', 'Histórico salarial simplificado com opção expansível "+ Mais opções" (diuturnidades, turno, dependentes e estado civil).'],
+        ['Improve', 'Definições e Acerca da aplicação mantidos separados no menu.']
+      ]
+    },
+    {
+      version: '10.0',
+      notes: [
+        ['Add', 'Novo Turno Normal (segunda a sexta, sem subsídio de turno).'],
+        ['Add', 'Menu completo acessível ao clicar no logótipo em cima à esquerda.'],
+        ['Add', 'Separadores dedicados para Banco de Horas, Férias, Simulador de Trabalho Suplementar e Sugestões.'],
+        ['Add', 'Assistente IA integrado para esclarecer dúvidas sobre os cálculos da aplicação.']
+      ]
+    },
+    { version: '9.8', notes: [['Fix', 'Substituído o feriado da Sexta-feira Santa pela Segunda-feira de Páscoa no calendário da fábrica.'], ['Fix', 'Corrigida a contagem noturna nas transições entre férias e feriados, incluindo Natal e jornadas que atravessam a meia-noite.']] },
+    { version: '9.7', notes: [['Improve', 'Calendário com marcação diagonal de faltas remuneradas por horas e trabalho suplementar inferior a 3 horas.'], ['Improve', 'Duas ocorrências no mesmo dia com cores distintas.']] },
+    { version: '9.6', notes: [['Add', 'Seleção múltipla de faltas com retribuição por dia completo ou por horas.'], ['Add', 'Botão de reposição geral da aplicação com dupla confirmação.']] },
+    {
+      version: '9.5',
+      notes: [
+        ['Add', 'Contadores de visualizações totais e visitantes únicos com Google Analytics 4.'],
+        ['Add', 'Atualização diária automática das estatísticas.'],
+        ['Add', 'Consentimento para estatísticas de utilização.'],
+        ['Improve', 'Contadores posicionados acima do Histórico de versões.'],
+        ['Improve', 'Credenciais protegidas em GitHub Secrets.']
+      ]
+    }
+  ];
+  const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3 · Horizon 🌅</b><p class="muted">Versão 11.3.1</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
+}
+
+function bindBankEvents() {
+  const bManual = $('#bankManualForm');
+  if (bManual) {
+    bManual.onsubmit = e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target).entries());
+      const hours = Number(f.hours);
+      if (!f.date || !Number.isFinite(hours) || hours <= 0 || hours > 999) return alert('Indica uma data e horas válidas.');
+      state.bankManual.push({ date: f.date, hours, note: f.note || '' });
+      save();
+      render();
+    };
+  }
+  document.querySelectorAll('[data-remove-manual]').forEach(b => b.onclick = () => {
+    if (!confirm('Eliminar esta adição manual?')) return;
+    const i = Number(b.dataset.removeManual);
+    const old = state.bankManual[i];
+    const balance = bankLedger().reduce((n, x) => n + x.hours, 0);
+    if (balance - num(old.hours) < -1e-8) return alert('Não podes eliminar esta adição: o banco de horas ficaria com saldo negativo.');
+    state.bankManual.splice(i, 1);
+    save();
+    render();
+  });
+}
+
+function render() {
+  try {
+    applyInterface();
+    bindHeaderLogoMenu();
+    const v = $('#view');
+    if (!v) return;
+    const views = {
+      home,
+      calendar,
+      salary,
+      compare: compareShiftsView,
+      bank: bankView,
+      vacations: vacationsView,
+      simulator: simulatorView,
+      annual,
+      feedback: feedbackView,
+      settings,
+      about
+    };
+    const viewFn = views[tab] || home;
+    v.innerHTML = viewFn();
+
+    v.querySelectorAll('[data-move]').forEach(b => b.onclick = () => {
+      month = new Date(month.getFullYear(), month.getMonth() + Number(b.dataset.move), 1);
+      render();
+    });
+    v.querySelectorAll('[data-tab]').forEach(b => {
+      b.onclick = () => {
+        tab = b.dataset.tab;
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+      if (b.hasAttribute('tabindex')) {
+        b.onkeydown = ev => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            tab = b.dataset.tab;
+            render();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        };
+      }
+    });
+    v.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+      if (multiSelect && tab === 'calendar') {
+        const k = b.dataset.day;
+        if (selectedDays.has(k)) selectedDays.delete(k);
+        else selectedDays.add(k);
+        render();
+      } else {
+        showDay(b.dataset.day);
+      }
+    });
+
+    if (tab === 'compare') {
+      const selA = $('#compareShiftA');
+      const selB = $('#compareShiftB');
+      const btnDetails = $('#toggleCompareDetails');
+      if (selA) selA.onchange = e => { compareShiftA = e.target.value; render(); };
+      if (selB) selB.onchange = e => { compareShiftB = e.target.value; render(); };
+      if (btnDetails) btnDetails.onclick = () => { compareDetailsOpen = !compareDetailsOpen; render(); };
+    }
+
+    if (tab === 'simulator') {
+      const sim = $('#simulate');
+      if (sim) sim.onclick = simulateExtra;
+    }
+
+    if (tab === 'bank') {
+      bindBankEvents();
+    }
+
+    if (tab === 'vacations') {
+      const vac = $('#vacationAllowance');
+      if (vac) vac.onchange = e => {
+        state.vacationAllowance[month.getFullYear()] = Number(e.target.value);
+        save();
+        render();
+      };
+    }
+
+    if (tab === 'feedback') {
+      const fbForm = $('#appFeedbackForm');
+      if (fbForm) {
+        fbForm.onsubmit = async ev => {
+          ev.preventDefault();
+          const data = Object.fromEntries(new FormData(ev.target).entries());
+          const msg = (data.message || '').trim();
+          if (!msg) return;
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
+          if (submitBtn) submitBtn.disabled = true;
+          const entry = {
+            date: new Date().toLocaleDateString('pt-PT'),
+            category: data.category || 'Outro',
+            area: data.area || 'Geral',
+            message: msg,
+            sentRemote: false
+          };
+          if (FEEDBACK_ENDPOINT) {
+            try {
+              await fetch(FEEDBACK_ENDPOINT, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ ...entry, appVersion: '11.3.1' })
+              });
+              entry.sentRemote = true;
+            } catch {}
+          }
+          state.appFeedback.push(entry);
+          save();
+          render();
+          const st = $('#feedbackStatus');
+          if (st) st.innerHTML = '<p style="color:#0f6b4e;font-weight:700">Obrigado! A tua sugestão foi registada com sucesso!</p>';
+        };
+      }
+    }
+
+    if (tab === 'calendar') {
+      const multi = $('#multiMode');
+      if (multi) multi.onchange = e => { multiSelect = e.target.checked; if (!multiSelect) selectedDays.clear(); render(); };
+      const clear = $('#multiClear');
+      if (clear) clear.onclick = () => { selectedDays.clear(); render(); };
+      const multiStatus = $('#multiStatus'), paidScope = $('#multiPaidScope');
+      const togglePaid = () => {
+        const paid = $('#multiPaidFields'), hours = $('#multiPaidHours'), extraBox = $('#multiExtraFields');
+        if (paid) paid.style.display = multiStatus?.value === 'Falta com retribuição' ? '' : 'none';
+        if (hours) hours.style.display = multiStatus?.value === 'Falta com retribuição' && paidScope?.value === 'Horas' ? '' : 'none';
+        if (extraBox) extraBox.style.display = multiStatus?.value === 'Trabalho suplementar' ? '' : 'none';
+      };
+      if (multiStatus) multiStatus.onchange = togglePaid;
+      if (paidScope) paidScope.onchange = togglePaid;
+      togglePaid();
+
+      const apply = $('#multiApply');
+      if (apply) apply.onclick = () => {
+        if (!selectedDays.size) return alert('Seleciona os dias primeiro.');
+        const status = $('#multiStatus').value;
+        const details = {};
+        if (status === 'Falta com retribuição') {
+          details.absenceScope = paidScope.value;
+          if (details.absenceScope === 'Horas') {
+            details.absenceStart = $('#multiPaidStart').value;
+            details.absenceDuration = $('#multiPaidDuration').value;
+            if (!Number.isFinite(hval(details.absenceStart)) || num(details.absenceDuration) <= 0 || num(details.absenceDuration) > 24) {
+              return alert('Indica uma hora de início e uma duração válidas.');
+            }
+          }
+        } else if (status === 'Trabalho suplementar') {
+          details.extraStart = $('#multiExtraStart').value;
+          details.duration = $('#multiExtraDuration').value;
+          details.breakPunch = Boolean($('#multiExtraPause')?.checked);
+          details.payment = $('#multiExtraPayment').value;
+          if (!Number.isFinite(hval(details.extraStart)) || num(details.duration) <= 0 || num(details.duration) > 24) {
+            return alert('Indica uma hora de início e uma duração válidas.');
+          }
+        }
+        const result = applyDays(status, [...selectedDays], details);
+        if (!result.ok) return alert(result.msg);
+        selectedDays.clear();
+        multiSelect = false;
+        render();
+      };
+
+      const mBtn = $('#calendarMonthly'), yBtn = $('#calendarYearly');
+      if (mBtn) mBtn.onclick = () => { calendarAnnual = false; render(); };
+      if (yBtn) yBtn.onclick = () => { calendarAnnual = true; render(); };
+
+      const rMonth = $('#resetMonth');
+      if (rMonth) rMonth.onclick = resetMonth;
+
+      const k = mk(month.getFullYear(), month.getMonth() + 1);
+      if (!calendarAnnual) {
+        const minus = $('#minus'), plus = $('#plus');
+        if (minus) minus.onclick = () => { state.suggestions[k] = Math.max(0, num(state.suggestions[k]) - 1); save(); render(); };
+        if (plus) plus.onclick = () => { state.suggestions[k] = Math.min(5, num(state.suggestions[k]) + 1); save(); render(); };
+      }
+    }
+
+    if (tab === 'annual') {
+      v.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { annualMode = b.dataset.mode; render(); });
+    }
+
+    if (tab === 'settings') {
+      const resetButton = $('#resetAll');
+      if (resetButton) resetButton.onclick = resetAll;
+
+      const toggleExtraBtn = $('#togglePrevExtra');
+      if (toggleExtraBtn) {
+        toggleExtraBtn.onclick = () => {
+          prevExtraOpen = !prevExtraOpen;
+          render();
+        };
+      }
+
+      const prevForm = $('#prevSalaryForm');
+      if (prevForm) {
+        prevForm.onsubmit = ev => {
+          ev.preventDefault();
+          const formData = new FormData(ev.target);
+          const chosenMonths = formData.getAll('prevMonths');
+          const res = addPreviousSalary(
+            formData.get('base'),
+            formData.get('shift') ?? state.settings.shift,
+            formData.get('seniority') ?? state.settings.seniority,
+            chosenMonths,
+            {
+              depend: formData.get('depend') ?? state.settings.depend,
+              marital: formData.get('marital') ?? state.settings.marital
+            }
+          );
+          if (!res.ok) return alert(res.msg);
+          prevExtraOpen = false;
+          render();
+        };
+      }
+      document.querySelectorAll('[data-delete-prev]').forEach(b => b.onclick = () => {
+        if (!confirm('Eliminar este registo de salário base anterior?')) return;
+        state.previousSalaries.splice(Number(b.dataset.deletePrev), 1);
+        save();
+        render();
+      });
+
+      const mealSel = $('#mealAllowance');
+      const toggleMealDays = () => {
+        const wrap = $('#mealDaysWrap');
+        if (wrap && mealSel) wrap.classList.toggle('hidden', mealSel.value !== 'true');
+      };
+      if (mealSel) mealSel.onchange = toggleMealDays;
+      toggleMealDays();
+
+      const update = () => {
+        const yf = $('#youthFields'), ySel = $('#youth');
+        if (yf && ySel) yf.classList.toggle('hidden', ySel.value !== 'true');
+      };
+      const ySel = $('#youth');
+      if (ySel) ySel.onchange = update;
+      update();
+
+      const sForm = $('#settingsForm');
+      if (sForm) {
+        sForm.onsubmit = x => {
+          x.preventDefault();
+          const raw = Object.fromEntries(new FormData(x.target).entries());
+          raw.shift = VALID_SHIFTS.includes(+raw.shift) ? String(+raw.shift) : state.settings.shift;
+          raw.mealAllowance = raw.mealAllowance === 'true' ? 'true' : 'false';
+          if (!['1', '2', '3', '4', 'all'].includes(String(raw.mealAllowanceDays))) {
+            raw.mealAllowanceDays = 'all';
+          }
+          state.settings = { ...state.settings, ...raw };
+          save();
+          tab = 'home';
+          render();
+        };
+      }
+
+      const exp = $('#export');
+      if (exp) {
+        exp.onclick = () => {
+          const a = document.createElement('a');
+          const u = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+          a.href = u;
+          a.download = 'meusalario-backup.json';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(u), 2000);
+        };
+      }
+
+      const imp = $('#import');
+      if (imp) {
+        imp.onchange = async x => {
+          try {
+            const f = x.target.files[0];
+            if (!f) return;
+            const d = JSON.parse(await f.text());
+            if (!d.settings || !d.days) throw Error('Formato inválido');
+            state.settings = { ...state.settings, ...d.settings };
+            state.days = d.days;
+            state.suggestions = d.suggestions || {};
+            state.bankUsage = Array.isArray(d.bankUsage) ? d.bankUsage : [];
+            state.bankManual = Array.isArray(d.bankManual) ? d.bankManual : [];
+            state.vacationAllowance = d.vacationAllowance || {};
+            state.previousSalaries = Array.isArray(d.previousSalaries) ? d.previousSalaries : [];
+            state.appFeedback = Array.isArray(d.appFeedback) ? d.appFeedback : [];
+            normalizePreviousSalaries();
+            save();
+            render();
+            alert('Dados importados.');
+          } catch (e) {
+            alert('Erro: ' + e.message);
+          }
+        };
+      }
+    }
+
+    renderAiAssistant();
+  } catch (err) {
+    const v = $('#view');
+    if (v) v.innerHTML = `<div class="card"><h2>Aviso</h2><p>Ocorreu um erro ao renderizar: ${escapeHtml(err?.message || String(err))}</p><button type="button" class="primary" onclick="location.reload()">Recarregar</button></div>`;
+  }
+}
+
+render();
+fetch('rules.json?v=5.5')
+  .then(r => { if (!r.ok) throw Error('Regras não encontradas'); return r.json(); })
+  .then(x => { rules = { ...DEFAULT_RULES, ...x, holidays: factoryHolidays(x.holidays) }; render(); })
+  .catch(() => { rules = { ...DEFAULT_RULES, holidays: factoryHolidays(DEFAULT_RULES.holidays) }; render(); });
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(console.warn);
+}
