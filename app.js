@@ -3,6 +3,7 @@ const $ = q => document.querySelector(q);
 const eur = n => new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' }).format(Number.isFinite(+n) ? +n : 0);
 const num = x => Number(String(x ?? 0).replace(',', '.')) || 0;
 const escapeHtml = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const clock = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
 
 // URL da Aplicação Web (Web App) do Google Apps Script ligado ao teu Google Sheets.
 const FEEDBACK_ENDPOINT = 'https://script.google.com/macros/s/AKfycbztO71UD4M4ZaJQVVjgeghpePB4st7YhgPQFNW8xILJR9X2Yb8kC_CZZGgXMDvpKKBHMA/exec';
@@ -127,11 +128,10 @@ const weekday = d => (d.getDay() + 6) % 7 + 1;
 
 function rest(d) {
   const s = +state.settings.shift, w = weekday(d);
-  if (s === 0 || s === 3) return w === 6 || w === 7; // Turno Normal e 3° Turno: folga sábado e domingo
+  if (s === 0 || s === 3) return w === 6 || w === 7;
   return s === 5 ? (w === 2 || w === 3) : s === 4 ? (w === 4 || w === 5) : (w === 6 || w === 7);
 }
 
-// Calendário específico da fábrica: a Segunda-feira de Páscoa substitui a Sexta-feira Santa.
 function easterSunday(year) {
   const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;
   const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
@@ -155,9 +155,7 @@ function factoryHolidays(source) {
   return holidays;
 }
 
-const clock = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
-
-// Jornadas de trabalho para faltas nos turnos 3, 4 e 5 (start e end em horas relativas ao dia `d`, podendo ultrapassar 24h)
+// Jornadas de trabalho para faltas nos turnos 3, 4 e 5 (start e end em horas relativas ao dia `d`)
 function workShiftWindowForDate(d, shiftVal = state.settings.shift) {
   const s = +shiftVal, w = weekday(d);
   if (s === 3) {
@@ -239,7 +237,6 @@ function paidAbsenceWindow(d, e) {
   return [Math.max(sh.start, start), Math.min(sh.end, start + duration)];
 }
 
-// Calcula as horas de falta num dia civil `d` (00:00–24:00), suportando "Dia civil" e "Jornada de trabalho"
 function absenceHoursOnDate(d) {
   const k = key(d), entry = baseEntry(k);
   if (entry.status !== 'Falta' || rules?.holidays?.[k]) return 0;
@@ -455,7 +452,6 @@ function taxAfterYouth(regularTax, gross) {
   return Math.max(0, regularTax * (1 - fraction * Math.min(1, monthlyCap / Math.max(1, gross))));
 }
 
-// Antigos salários base associados a meses de calendário (YYYY-MM).
 state.previousSalaries = Array.isArray(state.previousSalaries) ? state.previousSalaries : [];
 
 function normalizePreviousSalaries() {
@@ -694,7 +690,6 @@ function calc(y = month.getFullYear(), m = month.getMonth() + 1, forcedShift = n
     const gross = c.gross + subsidy;
     const ss = Math.round(gross * 0.11 * 100) / 100;
 
-    // Separa o IRS das horas noturnas entre a metade do mês anterior (16-fim) e a metade do mês atual (1-15).
     const prevDate = new Date(y, m - 2, 1);
     const prevY = prevDate.getFullYear(), prevM = prevDate.getMonth() + 1;
     const prevBase = baseMonth(prevY, prevM, forcedShift);
@@ -714,7 +709,6 @@ function calc(y = month.getFullYear(), m = month.getMonth() + 1, forcedShift = n
     const currNightIrs = Math.round(c.currHalfNightPay * currRate * 100) / 100;
     const nightIrs = Math.round((prevNightIrs + currNightIrs) * 100) / 100;
 
-    // Subsídio de alimentação: apenas os 2,35 €/dia (mealTaxablePay) entram na base sujeita a IRS; os 6,15 €/dia (mealExemptPay) são isentos.
     const nonNightGross = Math.max(0, c.gross - c.nightPay - c.mealExemptPay);
     const baseNonNightIrs = taxAfterYouth(irsFor(nonNightGross), nonNightGross);
     const subsidyIrs = subsidy > 0 ? taxAfterYouth(irsFor(subsidy), subsidy) : 0;
@@ -740,7 +734,6 @@ function calc(y = month.getFullYear(), m = month.getMonth() + 1, forcedShift = n
 const row = (a, b) => `<div class="row"><span>${a}</span><strong>${b}</strong></div>`;
 const monthBar = () => `<div class="month"><button data-move="-1">‹</button><b>${month.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })}</b><button data-move="1">›</button></div>`;
 
-// Obtém o logótipo real utilizado pela aplicação no DOM (ou recurso local logo.png/logo.svg), com fallback seguro.
 function appLogoMarkup(sizePx = 24, extraStyle = '') {
   const header = document.querySelector('header');
   const existingImg = header?.querySelector('img') || document.querySelector('#appLogo img, .logo img, [data-logo] img');
@@ -758,7 +751,6 @@ function appLogoMarkup(sizePx = 24, extraStyle = '') {
   return `<img src="logo.png" alt="Logótipo Meu Salário" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('span'),{textContent:'💶',style:'font-size:${sizePx}px;line-height:1'}))" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;border-radius:6px;flex-shrink:0;${extraStyle}">`;
 }
 
-// Menu de navegação aberto ao clicar no logótipo em cima à esquerda
 function openMainMenu() {
   const existing = document.getElementById('ms-logo-menu');
   if (existing) {
@@ -1649,7 +1641,6 @@ function fmtSignedHours(val) {
   return `${val > 0 ? '+' : ''}${val.toFixed(2).replace('.', ',')} h`;
 }
 
-// Regras de simulação de faltas na IA exclusivamente para 3.º, 4.º e 5.º turno (sem pausas; +30m refeição na hora de saída).
 const SHIFT_ABSENCE_DAYS = {
   3: [
     { dayKey: 'segunda', label: 'Segunda', hours: 6.5, window: '23:00–06:00' },
@@ -1714,7 +1705,6 @@ function formatShiftAbsenceResult({ daysCount, dayOpt, shiftNum, monthLabel, rat
   return `${topAlert}<b>Faltar ${daysCount} dia(s) (${dayOpt.label}${scheduleInfo} · ${shiftNum}° turno) em ${monthLabel}: -${eur(totalLost)} brutos.</b><br>• Base: -${eur(lostBase)} (${missedHours.toFixed(2)}h × ${eur(rate)})<br>• Desconto subsídio de turno: -${eur(lostShift)}${lostMeal ? `<br>• Alimentação: -${eur(lostMeal)}` : ''}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Ir para Calendário', targetMonth: target })}`;
 }
 
-// Respostas curtas, diretas e estruturadas em português de Portugal
 function answerCalculationQuestion(question) {
   const rawQ = String(question || '').trim();
   const q = rawQ.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -2021,97 +2011,99 @@ function answerCalculationQuestion(question) {
 }
 
 function renderAiAssistant() {
-  saveAiSession();
-  let root = document.getElementById('ms-ai-assistant');
-  if (!root) {
-    root = document.createElement('div');
-    root.id = 'ms-ai-assistant';
-    document.body.appendChild(root);
-  }
-  if (!aiChatOpen) {
-    root.innerHTML = `<button type="button" id="openAiChat" aria-label="Abrir assistente IA de cálculos" style="position:fixed;right:16px;bottom:18px;z-index:999;border:0;border-radius:999px;padding:12px 16px;background:var(--primary,#123d70);color:#fff;font-weight:700;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.22);cursor:pointer">🤖 Dúvidas IA</button>`;
-    const btn = $('#openAiChat');
-    if (btn) btn.onclick = () => { aiChatOpen = true; renderAiAssistant(); };
-    return;
-  }
+  try {
+    saveAiSession();
+    let root = document.getElementById('ms-ai-assistant');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'ms-ai-assistant';
+      document.body.appendChild(root);
+    }
+    if (!aiChatOpen) {
+      root.innerHTML = `<button type="button" id="openAiChat" aria-label="Abrir assistente IA de cálculos" style="position:fixed;right:16px;bottom:18px;z-index:999;border:0;border-radius:999px;padding:12px 16px;background:var(--primary,#123d70);color:#fff;font-weight:700;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.22);cursor:pointer">🤖 Dúvidas IA</button>`;
+      const btn = $('#openAiChat');
+      if (btn) btn.onclick = () => { aiChatOpen = true; renderAiAssistant(); };
+      return;
+    }
 
-  root.innerHTML = `
-    <div style="position:fixed;right:14px;bottom:18px;width:min(360px,calc(100vw - 28px));max-height:72vh;display:flex;flex-direction:column;background:var(--card,#fff);color:var(--ink,#1a3149);border:1px solid var(--line,#dce4ee);border-radius:18px;box-shadow:0 12px 32px rgba(0,0,0,.25);z-index:1000;overflow:hidden">
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:var(--primary,#123d70);color:#fff">
-        <strong style="font-size:14px">🤖 Assistente de Cálculos</strong>
-        <div style="display:flex;align-items:center;gap:6px">
-          <button type="button" id="clearAiChat" title="Limpar histórico da conversa" aria-label="Limpar histórico da conversa" style="border:0;background:rgba(255,255,255,.16);color:#fff;font-size:11px;font-weight:700;padding:5px 9px;border-radius:8px;cursor:pointer">🧹 Limpar</button>
-          <button type="button" id="closeAiChat" aria-label="Fechar assistente IA" style="border:0;background:transparent;color:#fff;font-size:18px;cursor:pointer;line-height:1">✕</button>
+    root.innerHTML = `
+      <div style="position:fixed;right:14px;bottom:18px;width:min(360px,calc(100vw - 28px));max-height:72vh;display:flex;flex-direction:column;background:var(--card,#fff);color:var(--ink,#1a3149);border:1px solid var(--line,#dce4ee);border-radius:18px;box-shadow:0 12px 32px rgba(0,0,0,.25);z-index:1000;overflow:hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:var(--primary,#123d70);color:#fff">
+          <strong style="font-size:14px">🤖 Assistente de Cálculos</strong>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button type="button" id="clearAiChat" title="Limpar histórico da conversa" aria-label="Limpar histórico da conversa" style="border:0;background:rgba(255,255,255,.16);color:#fff;font-size:11px;font-weight:700;padding:5px 9px;border-radius:8px;cursor:pointer">🧹 Limpar</button>
+            <button type="button" id="closeAiChat" aria-label="Fechar assistente IA" style="border:0;background:transparent;color:#fff;font-size:18px;cursor:pointer;line-height:1">✕</button>
+          </div>
         </div>
-      </div>
-      <div id="aiMsgList" style="padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;max-height:320px;font-size:13px;line-height:1.55">
-        ${aiMessages.map(m => `
-          <div style="align-self:${m.role === 'user' ? 'flex-end' : 'flex-start'};max-width:88%;padding:9px 12px;border-radius:14px;background:${m.role === 'user' ? 'var(--primary,#123d70)' : 'var(--bg,#eaf1f8)'};color:${m.role === 'user' ? '#fff' : 'var(--ink,#1a3149)'}">
-            ${m.role === 'user' ? escapeHtml(m.text) : m.text}
-          </div>`).join('')}
-      </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px">
-        ${aiFollowUps.map(chip => `<button type="button" data-ai-chip="${escapeHtml(chip)}" style="border:1px solid var(--line,#dce4ee);background:var(--bg,#eaf1f8);color:var(--ink,#1a3149);border-radius:999px;padding:4px 9px;font-size:11px;cursor:pointer">${escapeHtml(chip)}</button>`).join('')}
-      </div>
-      <form id="aiChatForm" style="display:flex;gap:6px;padding:10px;border-top:1px solid var(--line,#dce4ee)">
-        <input id="aiInput" type="text" placeholder="Pergunta ou simula..." required style="flex:1;margin:0;padding:9px 11px;border-radius:10px;border:1px solid var(--line,#dce4ee);font-size:13px">
-        <button type="submit" class="primary" style="margin:0;padding:9px 13px;width:auto">Enviar</button>
-      </form>
-    </div>`;
+        <div id="aiMsgList" style="padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;max-height:320px;font-size:13px;line-height:1.55">
+          ${aiMessages.map(m => `
+            <div style="align-self:${m.role === 'user' ? 'flex-end' : 'flex-start'};max-width:88%;padding:9px 12px;border-radius:14px;background:${m.role === 'user' ? 'var(--primary,#123d70)' : 'var(--bg,#eaf1f8)'};color:${m.role === 'user' ? '#fff' : 'var(--ink,#1a3149)'}">
+              ${m.role === 'user' ? escapeHtml(m.text) : m.text}
+            </div>`).join('')}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px">
+          ${aiFollowUps.map(chip => `<button type="button" data-ai-chip="${escapeHtml(chip)}" style="border:1px solid var(--line,#dce4ee);background:var(--bg,#eaf1f8);color:var(--ink,#1a3149);border-radius:999px;padding:4px 9px;font-size:11px;cursor:pointer">${escapeHtml(chip)}</button>`).join('')}
+        </div>
+        <form id="aiChatForm" style="display:flex;gap:6px;padding:10px;border-top:1px solid var(--line,#dce4ee)">
+          <input id="aiInput" type="text" placeholder="Pergunta ou simula..." required style="flex:1;margin:0;padding:9px 11px;border-radius:10px;border:1px solid var(--line,#dce4ee);font-size:13px">
+          <button type="submit" class="primary" style="margin:0;padding:9px 13px;width:auto">Enviar</button>
+        </form>
+      </div>`;
 
-  const clearBtn = $('#clearAiChat');
-  if (clearBtn) clearBtn.onclick = resetAiChat;
+    const clearBtn = $('#clearAiChat');
+    if (clearBtn) clearBtn.onclick = resetAiChat;
 
-  const closeBtn = $('#closeAiChat');
-  if (closeBtn) closeBtn.onclick = () => { aiChatOpen = false; renderAiAssistant(); };
+    const closeBtn = $('#closeAiChat');
+    if (closeBtn) closeBtn.onclick = () => { aiChatOpen = false; renderAiAssistant(); };
 
-  root.querySelectorAll('[data-ai-set-month]').forEach(mBtn => {
-    mBtn.onclick = () => {
-      const [yy, mm] = String(mBtn.dataset.aiSetMonth || '').split('-').map(Number);
-      if (yy > 2000 && mm >= 1 && mm <= 12) {
-        month = new Date(yy, mm - 1, 1);
-        render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    };
-  });
+    root.querySelectorAll('[data-ai-set-month]').forEach(mBtn => {
+      mBtn.onclick = () => {
+        const [yy, mm] = String(mBtn.dataset.aiSetMonth || '').split('-').map(Number);
+        if (yy > 2000 && mm >= 1 && mm <= 12) {
+          month = new Date(yy, mm - 1, 1);
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      };
+    });
 
-  root.querySelectorAll('[data-ai-nav]').forEach(navBtn => {
-    navBtn.onclick = () => {
-      const dest = navBtn.dataset.aiNav;
-      if (['salary', 'calendar', 'simulator', 'bank', 'vacations', 'annual', 'compare', 'settings'].includes(dest)) {
-        tab = dest;
-        aiChatOpen = false;
-        render();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    };
-  });
+    root.querySelectorAll('[data-ai-nav]').forEach(navBtn => {
+      navBtn.onclick = () => {
+        const dest = navBtn.dataset.aiNav;
+        if (['salary', 'calendar', 'simulator', 'bank', 'vacations', 'annual', 'compare', 'settings'].includes(dest)) {
+          tab = dest;
+          aiChatOpen = false;
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      };
+    });
 
-  const list = $('#aiMsgList');
-  if (list) list.scrollTop = list.scrollHeight;
+    const list = $('#aiMsgList');
+    if (list) list.scrollTop = list.scrollHeight;
 
-  root.querySelectorAll('[data-ai-chip]').forEach(b => {
-    b.onclick = () => {
-      const q = b.dataset.aiChip;
-      aiMessages.push({ role: 'user', text: q });
-      aiMessages.push({ role: 'bot', text: answerCalculationQuestion(q) });
-      renderAiAssistant();
-    };
-  });
+    root.querySelectorAll('[data-ai-chip]').forEach(b => {
+      b.onclick = () => {
+        const q = b.dataset.aiChip;
+        aiMessages.push({ role: 'user', text: q });
+        aiMessages.push({ role: 'bot', text: answerCalculationQuestion(q) });
+        renderAiAssistant();
+      };
+    });
 
-  const form = $('#aiChatForm');
-  if (form) {
-    form.onsubmit = ev => {
-      ev.preventDefault();
-      const inp = $('#aiInput');
-      const text = (inp?.value || '').trim();
-      if (!text) return;
-      aiMessages.push({ role: 'user', text });
-      aiMessages.push({ role: 'bot', text: answerCalculationQuestion(text) });
-      renderAiAssistant();
-    };
-  }
+    const form = $('#aiChatForm');
+    if (form) {
+      form.onsubmit = ev => {
+        ev.preventDefault();
+        const inp = $('#aiInput');
+        const text = (inp?.value || '').trim();
+        if (!text) return;
+        aiMessages.push({ role: 'user', text });
+        aiMessages.push({ role: 'bot', text: answerCalculationQuestion(text) });
+        renderAiAssistant();
+      };
+    }
+  } catch {}
 }
 
 function showDay(k) {
@@ -2173,9 +2165,10 @@ function showDay(k) {
     }
 
     const select = box.querySelector('#status');
+    const scopeEl = box.querySelector('#absenceScope');
     function fields() {
       const v = select.value;
-      const scopeVal = box.querySelector('#absenceScope')?.value || 'Dia completo';
+      const scopeVal = scopeEl?.value || 'Dia completo';
       box.querySelector('#fhd').classList.toggle('hidden', v !== 'FHD');
       box.querySelector('#paidAbsence').classList.toggle('hidden', v !== 'Falta com retribuição');
       box.querySelector('#paidHours').classList.toggle('hidden', v !== 'Falta com retribuição' || scopeVal !== 'Horas');
@@ -2187,14 +2180,14 @@ function showDay(k) {
       }
     }
     select.onchange = fields;
-    box.querySelector('#absenceScope').onchange = fields;
+    if (scopeEl) scopeEl.onchange = fields;
     fields();
     box.querySelector('#back').onclick = () => draw(false);
 
     box.querySelector('#dayForm').onsubmit = ev => {
       ev.preventDefault();
       const formEl = ev.target, a = Object.fromEntries(new FormData(formEl).entries());
-      a.breakPunch = formEl.querySelector('[name=breakPunch]').checked;
+      a.breakPunch = Boolean(formEl.querySelector('[name=breakPunch]')?.checked);
 
       if (a.status === 'Falta com retribuição' && a.absenceScope === 'Horas' && (!Number.isFinite(hval(a.absenceStart)) || num(a.absenceDuration) <= 0 || num(a.absenceDuration) > 24)) {
         return alert('Indica hora de início e duração válidas.');
@@ -2258,7 +2251,6 @@ function showDay(k) {
   draw(false);
 }
 
-// Impacto líquido do suplementar: bruto extra - 11% Segurança Social - % efetiva de descontos de IRS no mês simulado.
 function simulateExtra() {
   const day = $('#simDate').value, start = $('#simStart').value, duration = num($('#simDuration').value);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(hval(start)) || duration <= 0 || duration > 24) {
@@ -2360,72 +2352,13 @@ function about() {
     {
       version: '11.3',
       notes: [
-        ['Add', 'Comparação direta de dois meses no chat do Assistente de Cálculos (ex.: "julho vs agosto" ou "diferença do mês passado para este"), médias e picos anuais, consulta de feriados da fábrica no mês e respostas sobre perfil ativo e regras da aplicação.'],
-        ['Add', 'Persistência do histórico do chat durante a sessão entre mudanças de ecrã, botão Limpar na conversa, atalhos para mudar o mês ativo e abrir o ecrã relevante e simulação de objetivos líquidos e horas/faltas.'],
-        ['Improve', 'Passo a passo do IRS na IA passa a incluir o salário base (e respetivas parcelas ativas), omitindo o subsídio de alimentação quando não há subsídio no período.'],
-        ['Improve', 'Detalhes do vencimento e Início passam a ocultar rubricas a zero (diuturnidades, subsídio de alimentação sem valor, prémio 4.º turno, noturnas suplementares, trabalho suplementar pago, sugestões, faltas e ajuste de turno).'],
-        ['Improve', 'Respostas do Assistente de Cálculos reestruturadas em português de Portugal de forma mais curta, direta e estruturada.']
-      ]
-    },
-    {
-      version: '11.2',
-      notes: [
-        ['Add', 'Novo 3° Turno (segunda a quinta das 23:00 às 06:00 e sexta das 23:00 às 08:30, divisor 37,5h) e nomenclatura atualizada para 1° Turno, 2° Turno, 3° Turno, 4° Turno e 5° Turno.'],
-        ['Improve', 'Subsídio de alimentação de 8,50 €/dia com 6,15 € isentos de IRS e 2,35 € tributados no IRS, além do comparador de turnos com resumo e vista detalhada.']
-      ]
-    },
-    {
-      version: '11.1',
-      notes: [
-        ['Improve', 'Separação automática do cálculo de IRS nas horas noturnas entre os dias 16 ao fim do mês anterior e os dias 1 a 15 do mês atual.'],
-        ['Improve', 'Detalhe do vencimento com discriminação das duas metades de noturnas e respetiva retenção de IRS.']
-      ]
-    },
-    {
-      version: '10.3',
-      notes: [
-        ['Add', 'Opção de subsídio de alimentação nas Definições (8,50 € por dia), com escolha de 1, 2, 3, 4 ou Todos os dias.'],
-        ['Add', 'Envio anónimo de sugestões de melhoria ligado diretamente ao Google Sheets.']
-      ]
-    },
-    {
-      version: '10.2',
-      notes: [
-        ['Improve', 'Banco de horas focado na entrada manual de horas (ex.: saldo inicial), com saídas geridas diretamente pelo FHD no calendário.']
-      ]
-    },
-    {
-      version: '10.1',
-      notes: [
-        ['Improve', 'Histórico salarial simplificado com opção expansível "+ Mais opções" (diuturnidades, turno, dependentes e estado civil).'],
-        ['Improve', 'Definições e Acerca da aplicação mantidos separados no menu.']
-      ]
-    },
-    {
-      version: '10.0',
-      notes: [
-        ['Add', 'Novo Turno Normal (segunda a sexta, sem subsídio de turno).'],
-        ['Add', 'Menu completo acessível ao clicar no logótipo em cima à esquerda.'],
-        ['Add', 'Separadores dedicados para Banco de Horas, Férias, Simulador de Trabalho Suplementar e Sugestões.'],
-        ['Add', 'Assistente IA integrado para esclarecer dúvidas sobre os cálculos da aplicação.']
-      ]
-    },
-    { version: '9.8', notes: [['Fix', 'Substituído o feriado da Sexta-feira Santa pela Segunda-feira de Páscoa no calendário da fábrica.'], ['Fix', 'Corrigida a contagem noturna nas transições entre férias e feriados, incluindo Natal e jornadas que atravessam a meia-noite.']] },
-    { version: '9.7', notes: [['Improve', 'Calendário com marcação diagonal de faltas remuneradas por horas e trabalho suplementar inferior a 3 horas.'], ['Improve', 'Duas ocorrências no mesmo dia com cores distintas.']] },
-    { version: '9.6', notes: [['Add', 'Seleção múltipla de faltas com retribuição por dia completo ou por horas.'], ['Add', 'Botão de reposição geral da aplicação com dupla confirmação.']] },
-    {
-      version: '9.5',
-      notes: [
-        ['Add', 'Contadores de visualizações totais e visitantes únicos com Google Analytics 4.'],
-        ['Add', 'Atualização diária automática das estatísticas.'],
-        ['Add', 'Consentimento para estatísticas de utilização.'],
-        ['Improve', 'Contadores posicionados acima do Histórico de versões.'],
-        ['Improve', 'Credenciais protegidas em GitHub Secrets.']
+        ['Add', 'Comparação direta de dois meses no chat do Assistente de Cálculos, médias e picos anuais, consulta de feriados da fábrica no mês e respostas sobre perfil ativo e regras da aplicação.'],
+        ['Add', 'Persistência do histórico do chat durante a sessão entre mudanças de ecrã, botão Limpar na conversa, atalhos para mudar o mês ativo e abrir o ecrã relevante e simulação de objetivos líquidos e horas/faltas.']
       ]
     }
   ];
   const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
-  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3 · Horizon 🌅</b><p class="muted">Versão 11.3.1</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3 · Horizon 🌅</b><p class="muted">Versão 11.3.1</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}</div><div class="card"><h2>Histórico de versões</h2>${releaseNotes(releases[0].notes)}</div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
 }
 
 function bindBankEvents() {
@@ -2457,8 +2390,13 @@ function render() {
   try {
     applyInterface();
     bindHeaderLogoMenu();
-    const v = $('#view');
-    if (!v) return;
+    let v = $('#view');
+    if (!v) {
+      const main = document.querySelector('main') || document.body;
+      v = document.createElement('div');
+      v.id = 'view';
+      main.appendChild(v);
+    }
     const views = {
       home,
       calendar,
@@ -2764,7 +2702,12 @@ function render() {
   }
 }
 
-render();
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', render, { once: true });
+} else {
+  render();
+}
+
 fetch('rules.json?v=5.5')
   .then(r => { if (!r.ok) throw Error('Regras não encontradas'); return r.json(); })
   .then(x => { rules = { ...DEFAULT_RULES, ...x, holidays: factoryHolidays(x.holidays) }; render(); })
