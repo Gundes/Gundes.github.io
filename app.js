@@ -335,6 +335,13 @@ function irsFor(gross) {
   return Math.round(Math.max(0, gross * tr - deduction - num(s.depend) * dep) * 100) / 100;
 }
 
+function effectiveTaxRateFor(gross) {
+  if (!(gross > 0)) return 0;
+  const raw = irsFor(gross);
+  const adjusted = taxAfterYouth(raw, gross);
+  return Math.max(0, Math.min(1, adjusted / gross));
+}
+
 function youthFactor() {
   if (state.settings.youth !== 'true') return 0;
   const year = +state.settings.youthYear;
@@ -469,6 +476,8 @@ function baseMonth(y, m) {
     state.settings = { ...original, ...monthly };
     const base = num(monthly.base), seniority = num(monthly.seniority) * 42.81;
     let regularHours = 0, nightPay = 0, extra = 0, extraNight = 0, bank = 0, absence = 0, absenceHours = 0, scheduledHours = 0, shiftDed = 0, allWorkDays = 0, allWorkPay = 0;
+    const prevMonthDate = new Date(y, m - 2, 1);
+    let prevHalfNightHours = 0, prevHalfNightPay = 0, currHalfNightHours = 0, currHalfNightPay = 0;
     const d = new Date(y, m - 2, 16), end = new Date(y, m - 1, 15);
     const monthlyShiftPay = +monthly.shift === 0 ? 0 : (base + seniority) * 0.1;
     const premium = +monthly.shift === 4 ? 125 : 0;
@@ -479,8 +488,16 @@ function baseMonth(y, m) {
       const div = shiftDivisor(p.shift);
       const rate = (num(p.base) + num(p.seniority) * 42.81) * 12 / (div * 52);
       const k = key(d), e = baseEntry(k), sh = schedule(d), nh = regular(d, e);
+      const dayNightPay = nh * rate * 0.5;
       regularHours += nh;
-      nightPay += nh * rate * 0.5;
+      nightPay += dayNightPay;
+      if (d.getFullYear() === prevMonthDate.getFullYear() && d.getMonth() === prevMonthDate.getMonth()) {
+        prevHalfNightHours += nh;
+        prevHalfNightPay += dayNightPay;
+      } else {
+        currHalfNightHours += nh;
+        currHalfNightPay += dayNightPay;
+      }
       const meal = mealAllowanceOnDate(d, e);
       allWorkDays += meal.days;
       allWorkPay += meal.pay;
@@ -512,7 +529,29 @@ function baseMonth(y, m) {
     shiftDed = scheduledHours ? monthlyShiftPay * absenceHours / scheduledHours : 0;
     const suggestions = Math.max(0, Math.min(5, num(state.suggestions[mk(y, m)]))), suggestionPay = suggestions * 30;
     const gross = Math.max(0, base + seniority + monthlyShiftPay + premium + mealPay + nightPay + extra + suggestionPay - absence - shiftDed);
-    return { base, seniority, shiftPay: monthlyShiftPay, premium, mealDays, mealPay, regularHours, extraNight, nightPay, extra, bank, absenceHours, absence, shiftDed, suggestions, suggestionPay, gross };
+    return {
+      base,
+      seniority,
+      shiftPay: monthlyShiftPay,
+      premium,
+      mealDays,
+      mealPay,
+      regularHours,
+      extraNight,
+      nightPay,
+      prevHalfNightHours,
+      prevHalfNightPay,
+      currHalfNightHours,
+      currHalfNightPay,
+      extra,
+      bank,
+      absenceHours,
+      absence,
+      shiftDed,
+      suggestions,
+      suggestionPay,
+      gross
+    };
   } finally {
     state.settings = original;
   }
@@ -536,9 +575,41 @@ function calc(y = month.getFullYear(), m = month.getMonth() + 1) {
     }
     const gross = c.gross + subsidy;
     const ss = Math.round(gross * 0.11 * 100) / 100;
-    let irs = taxAfterYouth(irsFor(c.gross), c.gross) + (subsidy > 0 ? taxAfterYouth(irsFor(subsidy), subsidy) : 0);
-    irs = Math.round(irs * 100) / 100;
-    return { ...c, subsidy, gross, ss, irs, net: gross - ss - irs };
+
+    // Separa o IRS das horas noturnas entre a metade do mês anterior (16-fim) e a metade do mês atual (1-15).
+    const prevDate = new Date(y, m - 2, 1);
+    const prevY = prevDate.getFullYear(), prevM = prevDate.getMonth() + 1;
+    const prevBase = baseMonth(prevY, prevM);
+    const prevMonthlyProfile = profileForCalendarMonth(`${prevY}-${String(prevM).padStart(2, '0')}`);
+
+    state.settings = { ...original, ...prevMonthlyProfile };
+    const prevRate = effectiveTaxRateFor(prevBase.gross);
+
+    state.settings = { ...original, ...monthly };
+    const currGrossWithoutPrevNight = Math.max(0, c.gross - c.prevHalfNightPay);
+    const currRate = effectiveTaxRateFor(currGrossWithoutPrevNight);
+
+    const prevNightIrs = Math.round(c.prevHalfNightPay * prevRate * 100) / 100;
+    const currNightIrs = Math.round(c.currHalfNightPay * currRate * 100) / 100;
+    const nightIrs = Math.round((prevNightIrs + currNightIrs) * 100) / 100;
+
+    const nonNightGross = Math.max(0, c.gross - c.nightPay);
+    const baseNonNightIrs = taxAfterYouth(irsFor(nonNightGross), nonNightGross);
+    const subsidyIrs = subsidy > 0 ? taxAfterYouth(irsFor(subsidy), subsidy) : 0;
+    const irs = Math.round((baseNonNightIrs + nightIrs + subsidyIrs) * 100) / 100;
+
+    return {
+      ...c,
+      subsidy,
+      gross,
+      ss,
+      irs,
+      prevNightIrs,
+      currNightIrs,
+      prevNightRatePct: Math.round(prevRate * 1000) / 10,
+      currNightRatePct: Math.round(currRate * 1000) / 10,
+      net: gross - ss - irs
+    };
   } finally {
     state.settings = original;
   }
@@ -728,6 +799,10 @@ function dailyDetails() {
 
 function salary() {
   const c = calc();
+  const prevEnd = new Date(month.getFullYear(), month.getMonth(), 0).getDate();
+  const mmCurr = String(month.getMonth() + 1).padStart(2, '0');
+  const prevDate = new Date(month.getFullYear(), month.getMonth() - 1, 1);
+  const mmPrev = String(prevDate.getMonth() + 1).padStart(2, '0');
   return `${monthBar()}<h1>Detalhes do vencimento</h1>
   <div class="card">
     ${row('Salário base', eur(c.base))}
@@ -735,6 +810,8 @@ function salary() {
     ${row('Subsídio de turno', +state.settings.shift === 0 ? 'Não aplicável (0,00 €)' : eur(c.shiftPay))}
     ${row('Subsídio de alimentação (' + c.mealDays.toFixed(2).replace(/\.00$/, '') + ' d)', eur(c.mealPay))}
     ${row('Noturnas regulares (' + c.regularHours.toFixed(2) + ' h)', eur(c.nightPay))}
+    ${row(`Noturnas 16–${prevEnd}/${mmPrev} (${c.prevHalfNightHours.toFixed(2)} h)`, eur(c.prevHalfNightPay))}
+    ${row(`Noturnas 01–15/${mmCurr} (${c.currHalfNightHours.toFixed(2)} h)`, eur(c.currHalfNightPay))}
     ${row('Noturnas suplementares', c.extraNight.toFixed(2) + ' h')}
     ${row('Prémio 4.º turno', eur(c.premium))}
     ${row('Trabalho suplementar pago', eur(c.extra))}
@@ -746,7 +823,9 @@ function salary() {
   </div>
   <div class="card">
     ${row('Segurança Social', eur(c.ss))}
-    ${row('IRS', eur(c.irs))}
+    ${row(`IRS noturnas 16–${prevEnd}/${mmPrev} (~${c.prevNightRatePct}%)`, eur(c.prevNightIrs))}
+    ${row(`IRS noturnas 01–15/${mmCurr} (~${c.currNightRatePct}%)`, eur(c.currNightIrs))}
+    ${row('IRS total', eur(c.irs))}
     ${row('Líquido', eur(c.net))}
     ${row('Banco de horas no período', c.bank.toFixed(2) + ' h')}
   </div>
@@ -1498,6 +1577,13 @@ function applyInterface() {
 function about() {
   const releases = [
     {
+      version: '11.1',
+      notes: [
+        ['Improve', 'Separação automática do cálculo de IRS nas horas noturnas entre os dias 16 ao fim do mês anterior e os dias 1 a 15 do mês atual.'],
+        ['Improve', 'Detalhe do vencimento com discriminação das duas metades de noturnas e respetiva retenção de IRS.']
+      ]
+    },
+    {
       version: '10.3',
       notes: [
         ['Add', 'Opção de subsídio de alimentação nas Definições (8,50 € por dia), com escolha de 1, 2, 3, 4 ou Todos os dias.'],
@@ -1541,7 +1627,7 @@ function about() {
     }
   ];
   const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
-  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="font-size:48px">💶</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11 · Horizon 🌅</b><p class="muted">Versão 11.0</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 10.3</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="font-size:48px">💶</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.1 · Horizon 🌅</b><p class="muted">Versão 11.1.0</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.1</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
 }
 
 function bindBankEvents() {
@@ -1663,7 +1749,7 @@ function render() {
                 method: 'POST',
                 mode: 'no-cors',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ ...entry, appVersion: '10.3.0' })
+                body: JSON.stringify({ ...entry, appVersion: '11.1.0' })
               });
               entry.sentRemote = true;
             } catch {}
