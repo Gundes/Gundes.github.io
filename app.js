@@ -155,6 +155,8 @@ function factoryHolidays(source) {
   return holidays;
 }
 
+const clock = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
+
 // Jornadas de trabalho para faltas nos turnos 3, 4 e 5 (start e end em horas relativas ao dia `d`, podendo ultrapassar 24h)
 function workShiftWindowForDate(d, shiftVal = state.settings.shift) {
   const s = +shiftVal, w = weekday(d);
@@ -199,8 +201,6 @@ function schedule(d) {
   }
   return Array.isArray(rules?.schedules) ? rules.schedules.find(x => x.shift === s && x.weekday === w) : null;
 }
-
-const clock = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
 
 function hval(v) {
   if (!/^\d\d:\d\d$/.test(v || '')) return NaN;
@@ -542,7 +542,7 @@ function addPreviousSalary(base, shift, seniority, months, extraOpts = {}) {
     return { ok: false, msg: `Já existe um registo de base antigo para o(s) mês(es): ${conflicts.join(', ')}. Não é permitido criar mais do que um registo por mês.` };
   }
   const rec = {
-    id: String(Date.now()) + Math.random().toString(36).slice(2, 6)),
+    id: String(Date.now()) + Math.random().toString(36).slice(2, 6),
     base: String(baseVal),
     shift: String(shiftVal),
     seniority: String(senVal),
