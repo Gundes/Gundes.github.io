@@ -63,6 +63,9 @@ state.appFeedback = Array.isArray(state.appFeedback) ? state.appFeedback : [];
 
 let calendarAnnual = false, multiSelect = false, selectedDays = new Set();
 let prevExtraOpen = false;
+let compareShiftA = state.settings.shift;
+let compareShiftB = state.settings.shift === '3' ? '1' : '3';
+let compareDetailsOpen = false;
 let aiChatOpen = false;
 const INITIAL_AI_FOLLOW_UPS = ['Quem criou a app?', 'Quanto levo limpo', 'Ocorrências do mês', 'Simular 3h extra'];
 const INITIAL_AI_MESSAGES = [
@@ -503,11 +506,14 @@ function monthOptionList() {
   return opts;
 }
 
-function baseMonth(y, m) {
+function baseMonth(y, m, forcedShift = null) {
   const original = state.settings;
   try {
     const calMonthKey = `${y}-${String(m).padStart(2, '0')}`;
-    const monthly = profileForCalendarMonth(calMonthKey);
+    const monthly = {
+      ...profileForCalendarMonth(calMonthKey),
+      ...(forcedShift !== null && VALID_SHIFTS.includes(+forcedShift) ? { shift: String(+forcedShift) } : {})
+    };
     state.settings = { ...original, ...monthly };
     const base = num(monthly.base), seniority = num(monthly.seniority) * 42.81;
     let regularHours = 0, nightPay = 0, extra = 0, extraDays = 0, extraNight = 0, bank = 0, absence = 0, absenceHours = 0, scheduledHours = 0, shiftDed = 0, allWorkDays = 0, allWorkPay = 0, allMealExempt = 0, allMealTaxable = 0;
@@ -518,7 +524,10 @@ function baseMonth(y, m) {
     const premium = +monthly.shift === 4 ? 125 : 0;
 
     for (; d <= end; d.setDate(d.getDate() + 1)) {
-      const p = profileAt(d);
+      const p = {
+        ...profileAt(d),
+        ...(forcedShift !== null && VALID_SHIFTS.includes(+forcedShift) ? { shift: String(+forcedShift) } : {})
+      };
       state.settings = { ...original, ...p };
       const div = shiftDivisor(p.shift);
       const rate = (num(p.base) + num(p.seniority) * 42.81) * 12 / (div * 52);
@@ -601,19 +610,22 @@ function baseMonth(y, m) {
   }
 }
 
-function calc(y = month.getFullYear(), m = month.getMonth() + 1) {
+function calc(y = month.getFullYear(), m = month.getMonth() + 1, forcedShift = null) {
   const original = state.settings;
   const calMonthKey = `${y}-${String(m).padStart(2, '0')}`;
-  const monthly = profileForCalendarMonth(calMonthKey);
+  const monthly = {
+    ...profileForCalendarMonth(calMonthKey),
+    ...(forcedShift !== null && VALID_SHIFTS.includes(+forcedShift) ? { shift: String(+forcedShift) } : {})
+  };
   state.settings = { ...original, ...monthly };
   try {
-    const c = baseMonth(y, m);
+    const c = baseMonth(y, m, forcedShift);
     let subsidy = 0;
     if (m === 7 || m === 11) {
       let total = 0;
       for (let i = 1; i <= 3; i++) {
         const d = new Date(y, m - 1 - i, 1);
-        total += baseMonth(d.getFullYear(), d.getMonth() + 1).gross;
+        total += baseMonth(d.getFullYear(), d.getMonth() + 1, forcedShift).gross;
       }
       subsidy = total / 3;
     }
@@ -623,8 +635,11 @@ function calc(y = month.getFullYear(), m = month.getMonth() + 1) {
     // Separa o IRS das horas noturnas entre a metade do mês anterior (16-fim) e a metade do mês atual (1-15).
     const prevDate = new Date(y, m - 2, 1);
     const prevY = prevDate.getFullYear(), prevM = prevDate.getMonth() + 1;
-    const prevBase = baseMonth(prevY, prevM);
-    const prevMonthlyProfile = profileForCalendarMonth(`${prevY}-${String(prevM).padStart(2, '0')}`);
+    const prevBase = baseMonth(prevY, prevM, forcedShift);
+    const prevMonthlyProfile = {
+      ...profileForCalendarMonth(`${prevY}-${String(prevM).padStart(2, '0')}`),
+      ...(forcedShift !== null && VALID_SHIFTS.includes(+forcedShift) ? { shift: String(+forcedShift) } : {})
+    };
 
     state.settings = { ...original, ...prevMonthlyProfile };
     const prevRate = effectiveTaxRateFor(prevBase.gross);
@@ -675,6 +690,7 @@ function openMainMenu() {
     ['home', '🏠', 'Início'],
     ['calendar', '📅', 'Calendário'],
     ['salary', '💶', 'Salário'],
+    ['compare', '⚖️', 'Comparar turnos'],
     ['bank', '🏦', 'Banco de horas'],
     ['vacations', '🏖️', 'Férias'],
     ['simulator', '⏱️', 'Simulador de suplementar'],
@@ -810,6 +826,105 @@ function home() {
     <button class="primary" data-tab="calendar" style="margin:0">📅 Calendário</button>
     <button class="secondary" data-tab="simulator" style="margin:0;font-weight:700">⏱️ Simular extra</button>
   </div>`;
+}
+
+function fmtSignedEur(val) {
+  if (Math.abs(val) < 0.005) return '0,00 €';
+  return (val > 0 ? '+' : '-') + eur(Math.abs(val));
+}
+
+function compareShiftsView() {
+  const y = month.getFullYear(), m = month.getMonth() + 1;
+  const sA = VALID_SHIFTS.includes(+compareShiftA) ? String(+compareShiftA) : state.settings.shift;
+  const sB = VALID_SHIFTS.includes(+compareShiftB) ? String(+compareShiftB) : (sA === '3' ? '1' : '3');
+  compareShiftA = sA;
+  compareShiftB = sB;
+
+  const a = calc(y, m, sA);
+  const b = calc(y, m, sB);
+  const netDiff = b.net - a.net;
+  const grossDiff = b.gross - a.gross;
+  const nightDiff = b.nightPay - a.nightPay;
+  const shiftPayDiff = (b.shiftPay + b.premium) - (a.shiftPay + a.premium);
+  const taxDiff = (b.ss + b.irs) - (a.ss + a.irs);
+
+  const optsHtml = selectedVal => SHIFT_OPTIONS
+    .map(o => `<option value="${o.value}" ${String(selectedVal) === o.value ? 'selected' : ''}>${o.label}</option>`)
+    .join('');
+
+  const detailRows = [
+    ['Turno / Divisor', `${shiftLabel(sA)} (${shiftDivisor(sA)}h)`, `${shiftLabel(sB)} (${shiftDivisor(sB)}h)`, '—'],
+    ['Salário base + Diut.', eur(a.base + a.seniority), eur(b.base + b.seniority), fmtSignedEur((b.base + b.seniority) - (a.base + a.seniority))],
+    ['Subs. turno + Prémio', eur(a.shiftPay + a.premium), eur(b.shiftPay + b.premium), fmtSignedEur(shiftPayDiff)],
+    ['Horas noturnas', `${(a.regularHours + a.extraNight).toFixed(2)} h`, `${(b.regularHours + b.extraNight).toFixed(2)} h`, `${((b.regularHours + b.extraNight) - (a.regularHours + a.extraNight) >= 0 ? '+' : '')}${((b.regularHours + b.extraNight) - (a.regularHours + a.extraNight)).toFixed(2)} h`],
+    ['Valor noturnas', eur(a.nightPay), eur(b.nightPay), fmtSignedEur(nightDiff)],
+    ['Trabalho suplementar', eur(a.extra), eur(b.extra), fmtSignedEur(b.extra - a.extra)],
+    ['Subsídio alimentação', eur(a.mealPay), eur(b.mealPay), fmtSignedEur(b.mealPay - a.mealPay)],
+    ['Subsídio (Férias/Natal)', eur(a.subsidy), eur(b.subsidy), fmtSignedEur(b.subsidy - a.subsidy)],
+    ['Faltas + Aj. turno', `-${eur(a.absence + a.shiftDed)}`, `-${eur(b.absence + b.shiftDed)}`, fmtSignedEur((a.absence + a.shiftDed) - (b.absence + b.shiftDed))],
+    ['Total Bruto', eur(a.gross), eur(b.gross), fmtSignedEur(grossDiff)],
+    ['Segurança Social (11%)', eur(a.ss), eur(b.ss), fmtSignedEur(b.ss - a.ss)],
+    ['Retenção IRS', eur(a.irs), eur(b.irs), fmtSignedEur(b.irs - a.irs)],
+    ['Total Descontos', eur(a.ss + a.irs), eur(b.ss + b.irs), fmtSignedEur(taxDiff)],
+    ['Salário Líquido', eur(a.net), eur(b.net), fmtSignedEur(netDiff)]
+  ];
+
+  return `${monthBar()}<h1>Comparar turnos</h1>
+  <div class="card">
+    <p class="muted" style="margin-top:0">Mantém o teu salário, configurações e ocorrências deste mês, comparando apenas os dois turnos escolhidos.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div>
+        <label for="compareShiftA">Turno A (base)</label>
+        <select id="compareShiftA">${optsHtml(sA)}</select>
+      </div>
+      <div>
+        <label for="compareShiftB">Turno B (comparar)</label>
+        <select id="compareShiftB">${optsHtml(sB)}</select>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div>
+        <div class="muted" style="font-size:12px">DIFERENÇA LÍQUIDA (${shiftLabel(sB)} vs ${shiftLabel(sA)})</div>
+        <div style="font-size:26px;font-weight:800;color:${netDiff >= 0 ? '#0f6b4e' : '#a52720'}">${fmtSignedEur(netDiff)}</div>
+      </div>
+      <div style="text-align:right;font-size:13px;line-height:1.6">
+        <div><b>${shiftLabel(sA)}:</b> ${eur(a.net)}</div>
+        <div><b>${shiftLabel(sB)}:</b> ${eur(b.net)}</div>
+      </div>
+    </div>
+    <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:8px">
+      ${row('Diferença no bruto', fmtSignedEur(grossDiff))}
+      ${row('Diferença subs. turno / prémio', fmtSignedEur(shiftPayDiff))}
+      ${row('Diferença horas noturnas', `${((b.regularHours + b.extraNight) - (a.regularHours + a.extraNight) >= 0 ? '+' : '')}${((b.regularHours + b.extraNight) - (a.regularHours + a.extraNight)).toFixed(2)} h (${fmtSignedEur(nightDiff)})`)}
+      ${row('Diferença nos descontos', fmtSignedEur(taxDiff))}
+    </div>
+    <button type="button" id="toggleCompareDetails" class="secondary" style="width:100%;margin-top:12px;font-weight:700">${compareDetailsOpen ? '− Ocultar mais detalhes' : '+ Mais detalhes'}</button>
+  </div>
+  ${compareDetailsOpen ? `<div class="card">
+    <h2>Comparação detalhada</h2>
+    <div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+        <thead>
+          <tr style="border-bottom:2px solid var(--line);text-align:left">
+            <th style="padding:8px 4px">Rubrica</th>
+            <th style="padding:8px 4px;text-align:right">${escapeHtml(shiftLabel(sA))}</th>
+            <th style="padding:8px 4px;text-align:right">${escapeHtml(shiftLabel(sB))}</th>
+            <th style="padding:8px 4px;text-align:right">Dif.</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${detailRows.map(([label, vA, vB, diff]) => `<tr style="border-bottom:1px solid var(--line)">
+            <td style="padding:8px 4px"><b>${escapeHtml(label)}</b></td>
+            <td style="padding:8px 4px;text-align:right;white-space:nowrap">${escapeHtml(vA)}</td>
+            <td style="padding:8px 4px;text-align:right;white-space:nowrap">${escapeHtml(vB)}</td>
+            <td style="padding:8px 4px;text-align:right;white-space:nowrap;font-weight:700">${escapeHtml(diff)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+  </div>` : ''}`;
 }
 
 function dailyDetails() {
@@ -1265,15 +1380,18 @@ function settings() {
       </div>
     </div>
     <p>IRS Jovem: simulação de retenção, sujeita a elegibilidade e limite anual de isenção. Não equivale à liquidação final.</p>
-    <label for="interfaceTheme">Interface</label>
-    <select name="interfaceTheme" id="interfaceTheme">
-      <option value="modern" ${(!s.interfaceTheme || s.interfaceTheme === 'modern') ? 'selected' : ''}>Modern Finance</option>
-      <option value="dark" ${s.interfaceTheme === 'dark' ? 'selected' : ''}>Dark Premium</option>
-      <option value="emerald" ${s.interfaceTheme === 'emerald' ? 'selected' : ''}>Emerald Mint</option>
-      <option value="ocean" ${s.interfaceTheme === 'ocean' ? 'selected' : ''}>Ocean Breeze</option>
-      <option value="sunset" ${s.interfaceTheme === 'sunset' ? 'selected' : ''}>Sunset Amber</option>
-      <option value="oled" ${s.interfaceTheme === 'oled' ? 'selected' : ''}>Midnight OLED</option>
-    </select>
+    <div class="card">
+      <h2>Aparência</h2>
+      <label for="interfaceTheme">Paleta de cores</label>
+      <select name="interfaceTheme" id="interfaceTheme">
+        <option value="modern" ${(!s.interfaceTheme || s.interfaceTheme === 'modern') ? 'selected' : ''}>Modern Finance</option>
+        <option value="dark" ${s.interfaceTheme === 'dark' ? 'selected' : ''}>Dark Premium</option>
+        <option value="emerald" ${s.interfaceTheme === 'emerald' ? 'selected' : ''}>Emerald Mint</option>
+        <option value="ocean" ${s.interfaceTheme === 'ocean' ? 'selected' : ''}>Ocean Breeze</option>
+        <option value="sunset" ${s.interfaceTheme === 'sunset' ? 'selected' : ''}>Sunset Amber</option>
+        <option value="oled" ${s.interfaceTheme === 'oled' ? 'selected' : ''}>Midnight OLED</option>
+      </select>
+    </div>
     <button class="primary">Guardar definições</button>
   </form>
   <div class="card">
@@ -1725,6 +1843,7 @@ function resetMonth() {
 function applyInterface() {
   const theme = ['modern', 'dark', 'emerald', 'ocean', 'sunset', 'oled'].includes(state.settings.interfaceTheme) ? state.settings.interfaceTheme : 'modern';
   document.documentElement.setAttribute('data-salary-interface', theme);
+  document.documentElement.removeAttribute('data-salary-layout');
   let el = document.getElementById('astra-interface-style');
   if (!el) {
     el = document.createElement('style');
@@ -1772,7 +1891,7 @@ function about() {
       version: '11.2',
       notes: [
         ['Add', 'Novo 3° Turno (segunda a quinta das 23:00 às 06:00 e sexta das 23:00 às 08:30, divisor 37,5h) e nomenclatura atualizada para 1° Turno, 2° Turno, 3° Turno, 4° Turno e 5° Turno.'],
-        ['Improve', 'Subsídio de alimentação de 8,50 €/dia com 6,15 € isentos de IRS e 2,35 € tributados no IRS, além de botão rápido para limpar o histórico da AI.']
+        ['Improve', 'Subsídio de alimentação de 8,50 €/dia com 6,15 € isentos de IRS e 2,35 € tributados no IRS, além do comparador de turnos com resumo e vista detalhada.']
       ]
     },
     {
@@ -1826,7 +1945,7 @@ function about() {
     }
   ];
   const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
-  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="font-size:48px">💶</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.2 · Horizon 🌅</b><p class="muted">Versão 11.2.3</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.2</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="font-size:48px">💶</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.2 · Horizon 🌅</b><p class="muted">Versão 11.2.4</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.2</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
 }
 
 function bindBankEvents() {
@@ -1864,6 +1983,7 @@ function render() {
       home,
       calendar,
       salary,
+      compare: compareShiftsView,
       bank: bankView,
       vacations: vacationsView,
       simulator: simulatorView,
@@ -1897,7 +2017,7 @@ function render() {
       }
     });
     v.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
-      if (multiSelect) {
+      if (multiSelect && tab === 'calendar') {
         const k = b.dataset.day;
         if (selectedDays.has(k)) selectedDays.delete(k);
         else selectedDays.add(k);
@@ -1906,6 +2026,15 @@ function render() {
         showDay(b.dataset.day);
       }
     });
+
+    if (tab === 'compare') {
+      const selA = $('#compareShiftA');
+      const selB = $('#compareShiftB');
+      const btnDetails = $('#toggleCompareDetails');
+      if (selA) selA.onchange = e => { compareShiftA = e.target.value; render(); };
+      if (selB) selB.onchange = e => { compareShiftB = e.target.value; render(); };
+      if (btnDetails) btnDetails.onclick = () => { compareDetailsOpen = !compareDetailsOpen; render(); };
+    }
 
     if (tab === 'simulator') {
       const sim = $('#simulate');
@@ -1948,7 +2077,7 @@ function render() {
                 method: 'POST',
                 mode: 'no-cors',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ ...entry, appVersion: '11.2.3' })
+                body: JSON.stringify({ ...entry, appVersion: '11.2.4' })
               });
               entry.sentRemote = true;
             } catch {}
