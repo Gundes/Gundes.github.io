@@ -1513,10 +1513,10 @@ function answerCalculationQuestion(question) {
     const isRest = q.includes('folga');
     const mult = isRest ? (+s.shift >= 3 ? 1.925 : 1.7) : 1.425;
     const extraGross = Math.round(simH * rate * mult * 100) / 100;
-    const baseWithoutSub = c.gross - c.subsidy - c.mealExemptPay;
-    const newIrs = taxAfterYouth(irsFor(baseWithoutSub + extraGross), baseWithoutSub + extraGross) + (c.subsidy > 0 ? taxAfterYouth(irsFor(c.subsidy), c.subsidy) : 0);
-    const irsDelta = Math.max(0, newIrs - c.irs);
-    const ssDelta = Math.round((c.gross + extraGross) * 0.11 * 100) / 100 - c.ss;
+    const baseWithoutSub = Math.max(0, c.gross - c.subsidy - c.mealExemptPay);
+    const effRate = effectiveTaxRateFor(baseWithoutSub);
+    const irsDelta = Math.round(extraGross * effRate * 100) / 100;
+    const ssDelta = Math.round(extraGross * 0.11 * 100) / 100;
     const extraNet = Math.max(0, extraGross - irsDelta - ssDelta);
     aiFollowUps = ['E se faltar 1 dia?', 'Quanto levo limpo', 'Como calculas o suplementar?', 'Banco de horas'];
     return `${topAlert}<b>Simulação de +${simH}h extra (${isRest ? 'folga' : 'dia útil'}): +${eur(extraGross)} brutos (~+${eur(extraNet)} líquidos)</b>.<br>Cálculo: ${simH}h × ${eur(rate)} × ${mult}x (sem contar acréscimo noturno de +0,5x se cair entre 22:00 e 07:00).`;
@@ -1804,11 +1804,11 @@ function simulateExtra() {
   const payment = $('#simPayment').value;
   const result = supplement(d, { status: 'Trabalho suplementar', extraStart: start, duration: String(duration), breakPunch: $('#simPause').checked, payment }, rate);
   const baseline = calc(), grossDelta = result.pay;
-  const baseWithoutSubsidy = baseline.gross - baseline.subsidy - baseline.mealExemptPay;
-  const newIrs = taxAfterYouth(irsFor(baseWithoutSubsidy + grossDelta), baseWithoutSubsidy + grossDelta) + (baseline.subsidy > 0 ? taxAfterYouth(irsFor(baseline.subsidy), baseline.subsidy) : 0);
-  const irsDelta = Math.round((newIrs - baseline.irs) * 100) / 100;
-  const ssDelta = Math.round((baseline.gross + grossDelta) * 0.11 * 100) / 100 - baseline.ss;
-  const netDelta = grossDelta - irsDelta - ssDelta;
+  const baseWithoutSubsidy = Math.max(0, baseline.gross - baseline.subsidy - baseline.mealExemptPay);
+  const effRate = effectiveTaxRateFor(baseWithoutSubsidy);
+  const irsDelta = Math.round(grossDelta * effRate * 100) / 100;
+  const ssDelta = Math.round(grossDelta * 0.11 * 100) / 100;
+  const netDelta = Math.max(0, grossDelta - irsDelta - ssDelta);
   $('#simResult').innerHTML =
     '<div class="row"><span>Tipo de dia</span><strong>' + (rest(d) ? 'Folga' : 'Trabalho') + '</strong></div>' +
     row('Horas noturnas', result.night.toFixed(2) + ' h') +
