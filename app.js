@@ -388,54 +388,40 @@ function applyDays(status, keys, details = {}) {
   return { ok: true };
 }
 
-  // Horas noturnas atribuídas ao DIA CIVIL, incluindo a continuação da
-  // jornada anterior depois da meia-noite. Feriados abrangem só 00:00–24:00.
-  function regular(d, e) {
-    const civilKey = key(d);
-    if (rules?.holidays?.[civilKey]) return 0;
-    const previous = new Date(d);
-    previous.setDate(previous.getDate() - 1);
-    let hours = 0;
-    for (const origin of [previous, d]) {
-      const sh = schedule(origin);
-      if (!sh || rest(origin) || sh.end <= sh.start) continue;
-      const isPrevious = key(origin) !== civilKey;
-      const lower = isPrevious ? 24 : 0;
-      const upper = isPrevious ? 48 : 24;
-      const from = Math.max(sh.start, lower);
-      const to = Math.min(sh.end, upper);
-      if (to <= from) continue;
-      const originEntry = baseEntry(key(origin));
-      const currentEntry = baseEntry(civilKey);
-      const journeyMissing = originEntry.status === 'Falta' && originEntry.absenceScope !== 'Horas' && originEntry.absenceFullMode === 'Jornada de trabalho';
-      const civilMissing = currentEntry.status === 'Falta' && currentEntry.absenceScope !== 'Horas' && currentEntry.absenceFullMode !== 'Jornada de trabalho';
-      const paid = paidAbsenceWindow(origin, originEntry);
-      const fhd = fhdIntervals(origin);
-      for (let t = from; t < to - 1e-8; t += 0.25) {
-        const size = Math.min(0.25, to - t), mid = t + size / 2;
-        if (!night(mid) || journeyMissing || civilMissing) continue;
-        // Pausa 00:00–00:30 da jornada noturna, exceto 3.º turno.
-        if (sh.end > 24 && sh.shift !== 3 && mid >= 24 && mid < 24.5) continue;
-        if (paid && mid >= paid[0] && mid < paid[1]) continue;
-        if (fhd.some(([a, b]) => mid >= a && mid < b)) continue;
-        // Faltas por horas, registadas na jornada de origem ou no dia civil.
-        const hourlyMissing = (entry, baseDate, offset) => {
-          if (entry.status !== 'Falta' || entry.absenceScope !== 'Horas') return false;
-          let start = hval(entry.absenceStart);
-          if (!Number.isFinite(start)) return false;
-          if (sh.start >= 19 && start < 12) start += 24;
-          return mid >= start + offset && mid < start + offset + num(entry.absenceDuration);
-        };
-        if (hourlyMissing(originEntry, origin, 0)) continue;
-        if (isPrevious && currentEntry.status === 'Falta' && currentEntry.absenceScope === 'Horas') {
-          const start = hval(currentEntry.absenceStart);
-          if (Number.isFinite(start) && mid >= start + 24 && mid < start + 24 + num(currentEntry.absenceDuration)) continue;
-        }
-        hours += size;
-      }
-    }
-    return Math.round(hours * 100) / 100;
+function regular(d, e) {
+  const sh = schedule(d);
+  if (!sh || rest(d)) return 0;
+  const begin = sh.start;
+  const jw = (e && e.status === 'Falta' && e.absenceFullMode === 'Jornada de trabalho') ? shiftJourneyWindow(d) : null;
+  let n = 0;
+  for (let t = begin; t < sh.end - 1e-8; t += 0.25) {
+    const size = Math.min(0.25, sh.end - t), mid = t + size / 2, actual = new Date(d);
+    if (mid >= 24) actual.setDate(actual.getDate() + 1);
+    const actualKey = key(actual), dayStatus = baseEntry(actualKey).status;
+    if (rules?.holidays?.[actualKey] || dayStatus === 'Falta' || !night(mid)) continue;
+    if (jw && mid >= jw.start && mid < jw.end) continue;
+    const paid = paidAbsenceWindow(d, e);
+    if (paid && mid >= paid[0] && mid < paid[1]) continue;
+    if (fhdIntervals(d).some(([a, b]) => mid >= a && mid < b)) continue;
+    n += size;
   }
+  if (sh.end > 24 && sh.shift !== 3) {
+    const next = new Date(d);
+    next.setDate(next.getDate() + 1);
+    const pauseStart = Math.max(begin, 24), pauseEnd = Math.min(sh.end, 24.5);
+    if (pauseEnd > pauseStart && !rules?.holidays?.[key(next)] && baseEntry(key(next)).status !== 'Falta') {
+      const paid = paidAbsenceWindow(d, e);
+      let deducted = 0;
+      for (let t = pauseStart; t < pauseEnd - 1e-8; t += 0.25) {
+        const size = Math.min(0.25, pauseEnd - t), mid = t + size / 2;
+        if (night(mid) && !(jw && mid >= jw.start && mid < jw.end) && !(paid && mid >= paid[0] && mid < paid[1]) && !fhdIntervals(d).some(([a, b]) => mid >= a && mid < b)) deducted += size;
+      }
+      n -= Math.min(n, deducted);
+    }
+  }
+  return Math.max(0, Math.min(n, sh.night || 0));
+}
+
 function supplement(d, e, rate) {
   if (e.status !== 'Trabalho suplementar') return { pay: 0, bank: 0, night: 0 };
   const start = hval(e.extraStart), duration = num(e.duration);
@@ -2424,7 +2410,7 @@ function applyInterface() {
 function about() {
   const releases = [
     {
-      version: '11.3.6',
+      version: '11.3.7',
       notes: [
         ['Add', 'Na marcação de Falta com Dia completo no calendário, nova caixa para escolher entre Dia civil (00:00–24:00) e Jornada de trabalho (com cálculo por jornada nos turnos 3.º, 4.º e 5.º).'],
         ['Add', 'Comparação direta de dois meses no chat do Assistente de Cálculos (ex.: "julho vs agosto" ou "diferença do mês passado para este"), médias e picos anuais, consulta de feriados da fábrica no mês e respostas sobre perfil ativo e regras da aplicação.'],
@@ -2492,7 +2478,7 @@ function about() {
     }
   ];
   const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
-  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3.6 · Horizon 🌅</b><p class="muted">Versão 11.3.6</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3.6</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3.7 · Horizon 🌅</b><p class="muted">Versão 11.3.7</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3.7</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
 }
 
 function bindBankEvents() {
@@ -2624,7 +2610,7 @@ function render() {
                 method: 'POST',
                 mode: 'no-cors',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ ...entry, appVersion: '11.3.6' })
+                body: JSON.stringify({ ...entry, appVersion: '11.3.7' })
               });
               entry.sentRemote = true;
             } catch {}
