@@ -286,44 +286,19 @@ function paidAbsenceWindow(d, e) {
   return [Math.max(sh.start, start), Math.min(sh.end, start + duration)];
 }
 
-function isJourneyAbsence(e){
- return e?.status==='Falta'&&e.absenceScope!=='Horas'&&e.absenceFullMode==='Jornada de trabalho';
-}
-function journeyDeductionHours(d){
- const w=weekday(d),sh=+state.settings.shift;
- if(sh===0||sh===1||sh===2)return w<=5?8:0;
- if(sh===3)return w<=4?6.5:w===5?9:0;
- if(sh===4)return w<=3?6.5:(w===6||w===7?9:0);
- if(sh===5)return w===4||w===5?6.5:(w===6||w===7?10:0);
- return 0;
-}
-// Verifica se um instante da jornada foi afetado por falta, sem incluir
-// a madrugada da jornada anterior quando se marca uma nova jornada.
-function absenceAtShiftInstant(originDate,instant){
- const actual=new Date(originDate);
- if(instant>=24)actual.setDate(actual.getDate()+1);
- const entryToday=baseEntry(key(actual));
- const entryOrigin=baseEntry(key(originDate));
- if(isJourneyAbsence(entryOrigin)){
-  const win=shiftJourneyWindow(originDate);
-  return !!win&&instant>=win.start&&instant<win.end;
- }
- if(isJourneyAbsence(entryToday))return false;
- return entryToday.status==='Falta';
-}
 function absenceHoursOnDate(d) {
- const prev=new Date(d);prev.setDate(prev.getDate()-1);
- const curr=baseEntry(key(d)),prior=baseEntry(key(prev));
- let total=0;
- if(curr.status==='Falta'){
-  if(isJourneyAbsence(curr)){
-   if(shiftJourneyWindow(d))total+=journeyDeductionHours(d);
-  }else total+=absenceOverlapInWindow(d,curr,0,24);
- }
- // Uma falta de jornada pertence integralmente à data de início.
- // Não se volta a descontar na madrugada seguinte.
- if(prior.status==='Falta'&&!isJourneyAbsence(prior))total+=absenceOverlapInWindow(prev,prior,24,48);
- return Math.round(total*100)/100;
+  const prev = new Date(d);
+  prev.setDate(prev.getDate() - 1);
+  const kCurr = key(d), kPrev = key(prev);
+  const eCurr = baseEntry(kCurr), ePrev = baseEntry(kPrev);
+  let total = 0;
+  if (eCurr.status === 'Falta') {
+    total += absenceOverlapInWindow(d, eCurr, 0, 24);
+  }
+  if (ePrev.status === 'Falta') {
+    total += absenceOverlapInWindow(prev, ePrev, 24, 48);
+  }
+  return Math.round(total * 100) / 100;
 }
 
 function mealAllowanceOnDate(d, e) {
@@ -423,7 +398,7 @@ function regular(d, e) {
     const size = Math.min(0.25, sh.end - t), mid = t + size / 2, actual = new Date(d);
     if (mid >= 24) actual.setDate(actual.getDate() + 1);
     const actualKey = key(actual), dayStatus = baseEntry(actualKey).status;
-    if (rules?.holidays?.[actualKey] || absenceAtShiftInstant(d,mid) || !night(mid)) continue;
+    if (rules?.holidays?.[actualKey] || dayStatus === 'Falta' || !night(mid)) continue;
     if (jw && mid >= jw.start && mid < jw.end) continue;
     const paid = paidAbsenceWindow(d, e);
     if (paid && mid >= paid[0] && mid < paid[1]) continue;
@@ -434,7 +409,7 @@ function regular(d, e) {
     const next = new Date(d);
     next.setDate(next.getDate() + 1);
     const pauseStart = Math.max(begin, 24), pauseEnd = Math.min(sh.end, 24.5);
-    if (pauseEnd > pauseStart && !rules?.holidays?.[key(next)] && !absenceAtShiftInstant(d,24.25)) {
+    if (pauseEnd > pauseStart && !rules?.holidays?.[key(next)] && baseEntry(key(next)).status !== 'Falta') {
       const paid = paidAbsenceWindow(d, e);
       let deducted = 0;
       for (let t = pauseStart; t < pauseEnd - 1e-8; t += 0.25) {
@@ -685,7 +660,7 @@ function baseMonth(y, m, forcedShift = null) {
     const mealPay = mealEnabled ? Math.round((fixedMealDays !== null ? fixedMealDays * MEAL_ALLOWANCE_PER_DAY : allWorkPay) * 100) / 100 : 0;
     const mealExemptPay = mealEnabled ? Math.round((fixedMealDays !== null ? fixedMealDays * MEAL_EXEMPT_PER_DAY : allMealExempt) * 100) / 100 : 0;
     const mealTaxablePay = mealEnabled ? Math.round((mealPay - mealExemptPay) * 100) / 100 : 0;
-    shiftDed = scheduledHours ? monthlyShiftPay * absenceHours / scheduledHours : 0;
+    shiftDed = Math.round(absence * 0.10 * 100) / 100;
     const suggestions = Math.max(0, Math.min(5, num(state.suggestions[mk(y, m)]))), suggestionPay = suggestions * 30;
     const gross = Math.max(0, base + seniority + monthlyShiftPay + premium + mealPay + nightPay + extra + suggestionPay - absence - shiftDed);
     return {
@@ -2435,7 +2410,7 @@ function applyInterface() {
 function about() {
   const releases = [
     {
-      version: '11.3.4',
+      version: '11.3.5',
       notes: [
         ['Add', 'Na marcação de Falta com Dia completo no calendário, nova caixa para escolher entre Dia civil (00:00–24:00) e Jornada de trabalho (com cálculo por jornada nos turnos 3.º, 4.º e 5.º).'],
         ['Add', 'Comparação direta de dois meses no chat do Assistente de Cálculos (ex.: "julho vs agosto" ou "diferença do mês passado para este"), médias e picos anuais, consulta de feriados da fábrica no mês e respostas sobre perfil ativo e regras da aplicação.'],
@@ -2503,7 +2478,7 @@ function about() {
     }
   ];
   const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
-  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3.4 · Horizon 🌅</b><p class="muted">Versão 11.3.4</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3.4</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3.5 · Horizon 🌅</b><p class="muted">Versão 11.3.5</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3.5</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
 }
 
 function bindBankEvents() {
