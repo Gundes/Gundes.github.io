@@ -126,7 +126,7 @@ const save = () => {
   try { localStorage.setItem('meusalario_v1', JSON.stringify(state)); } catch {}
 };
 
-// Passagem única do Pai Natal no trenó animado (SVG) no cabeçalho ao entrar na aplicação.
+// Passagem única do Pai Natal no trenó animado (SVG) no cabeçalho e depois a meio do ecrã (2x).
 function playHeaderSantaIntro() {
   if (santaIntroPlayed) return;
   const header = document.querySelector('header');
@@ -149,27 +149,53 @@ function playHeaderSantaIntro() {
     st.textContent = `
       @keyframes msSantaSleighFly {
         0% {
-          transform: translate3d(-190px, 5px, 0);
+          transform: translate3d(-190px, 5px, 0) scale(1);
           opacity: 0;
         }
         10% {
           opacity: 1;
         }
         25% {
-          transform: translate3d(calc(25vw - 45px), -3px, 0);
+          transform: translate3d(calc(25vw - 45px), -3px, 0) scale(1);
         }
         50% {
-          transform: translate3d(calc(50vw - 65px), 4px, 0);
+          transform: translate3d(calc(50vw - 65px), 4px, 0) scale(1);
           opacity: 1;
         }
         75% {
-          transform: translate3d(calc(75vw - 85px), -3px, 0);
+          transform: translate3d(calc(75vw - 85px), -3px, 0) scale(1);
         }
         90% {
           opacity: 1;
         }
         100% {
-          transform: translate3d(calc(100vw + 60px), 3px, 0);
+          transform: translate3d(calc(100vw + 60px), 3px, 0) scale(1);
+          opacity: 0;
+        }
+      }
+      @keyframes msSantaMidScreenFly {
+        0% {
+          transform: translate3d(-240px, 10px, 0) scale(2);
+          opacity: 0;
+        }
+        10% {
+          opacity: 1;
+        }
+        25% {
+          transform: translate3d(calc(25vw - 50px), -8px, 0) scale(2);
+        }
+        50% {
+          transform: translate3d(calc(50vw - 78px), 9px, 0) scale(2);
+          opacity: 1;
+        }
+        75% {
+          transform: translate3d(calc(75vw - 105px), -8px, 0) scale(2);
+        }
+        90% {
+          opacity: 1;
+        }
+        100% {
+          transform: translate3d(calc(100vw + 90px), 6px, 0) scale(2);
           opacity: 0;
         }
       }
@@ -213,23 +239,7 @@ function playHeaderSantaIntro() {
     document.head.appendChild(st);
   }
 
-  const sleigh = document.createElement('div');
-  sleigh.setAttribute('aria-hidden', 'true');
-  sleigh.style.cssText = `
-    position:absolute;
-    top:50%;
-    left:0;
-    margin-top:-20px;
-    width:156px;
-    height:40px;
-    pointer-events:none;
-    user-select:none;
-    z-index:20;
-    filter:drop-shadow(0 2px 6px rgba(0,0,0,.35));
-    animation:msSantaSleighFly 3.6s cubic-bezier(.22,.61,.36,1) 1 forwards;
-  `;
-
-  sleigh.innerHTML = `
+  const createSleighSvg = () => `
     <svg viewBox="0 0 160 44" width="156" height="40" fill="none" xmlns="http://www.w3.org/2000/svg">
       <!-- Estrelinhas de rasto -->
       <circle class="ms-sparkle" cx="10" cy="14" r="2" fill="#ffe066"/>
@@ -278,16 +288,69 @@ function playHeaderSantaIntro() {
     </svg>
   `;
 
-  const cleanup = () => {
+  const playMidScreenPass = () => {
+    const midSleigh = document.createElement('div');
+    midSleigh.setAttribute('aria-hidden', 'true');
+    midSleigh.style.cssText = `
+      position:fixed;
+      top:50%;
+      left:0;
+      margin-top:-20px;
+      width:156px;
+      height:40px;
+      pointer-events:none;
+      user-select:none;
+      z-index:995;
+      filter:drop-shadow(0 6px 14px rgba(0,0,0,.35));
+      animation:msSantaMidScreenFly 4.2s cubic-bezier(.22,.61,.36,1) 1 forwards;
+    `;
+    midSleigh.innerHTML = createSleighSvg();
+
+    const cleanupMid = () => {
+      midSleigh.remove();
+    };
+
+    midSleigh.addEventListener('animationend', cleanupMid, { once: true });
+    setTimeout(cleanupMid, 4600);
+    document.body.appendChild(midSleigh);
+  };
+
+  const sleigh = document.createElement('div');
+  sleigh.setAttribute('aria-hidden', 'true');
+  sleigh.style.cssText = `
+    position:absolute;
+    top:50%;
+    left:0;
+    margin-top:-20px;
+    width:156px;
+    height:40px;
+    pointer-events:none;
+    user-select:none;
+    z-index:20;
+    filter:drop-shadow(0 2px 6px rgba(0,0,0,.35));
+    animation:msSantaSleighFly 3.6s cubic-bezier(.22,.61,.36,1) 1 forwards;
+  `;
+  sleigh.innerHTML = createSleighSvg();
+
+  let midTriggered = false;
+  const triggerMidOnce = () => {
+    if (midTriggered) return;
+    midTriggered = true;
+    playMidScreenPass();
+  };
+
+  const cleanupHeader = () => {
     sleigh.remove();
     header.style.overflow = prevOverflow;
     if (prevPosition) header.style.position = prevPosition;
+    triggerMidOnce();
   };
 
-  sleigh.addEventListener('animationend', cleanup, { once: true });
-  setTimeout(cleanup, 4000);
+  sleigh.addEventListener('animationend', cleanupHeader, { once: true });
+  setTimeout(cleanupHeader, 4000);
   header.appendChild(sleigh);
 }
+
 
 
 // Efeito de neve leve sobre o ecrã, sem bloquear interações.
