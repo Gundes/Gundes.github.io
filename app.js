@@ -286,6 +286,15 @@ function paidAbsenceWindow(d, e) {
   return [Math.max(sh.start, start), Math.min(sh.end, start + duration)];
 }
 
+  // Horas de desconto acordadas por jornada de trabalho (não por dia civil).
+  function jornadaAbsenceHours(d) {
+    const w = weekday(d), shift = +state.settings.shift;
+    if (shift === 0 || shift === 1 || shift === 2) return w >= 1 && w <= 5 ? 8 : 0;
+    if (shift === 3) return w >= 1 && w <= 4 ? 6.5 : w === 5 ? 9 : 0;
+    if (shift === 4) return w >= 1 && w <= 3 ? 6.5 : w === 6 || w === 7 ? 9 : 0;
+    if (shift === 5) return w === 4 || w === 5 ? 6.6 : w === 6 || w === 7 ? 10 : 0;
+    return 0;
+  }
 function absenceHoursOnDate(d) {
   const prev = new Date(d);
   prev.setDate(prev.getDate() - 1);
@@ -293,9 +302,11 @@ function absenceHoursOnDate(d) {
   const eCurr = baseEntry(kCurr), ePrev = baseEntry(kPrev);
   let total = 0;
   if (eCurr.status === 'Falta') {
-    total += absenceOverlapInWindow(d, eCurr, 0, 24);
+    if (eCurr.absenceScope !== 'Horas' && eCurr.absenceFullMode === 'Jornada de trabalho') {
+      if (!rules?.holidays?.[kCurr] && shiftJourneyWindow(d)) total += jornadaAbsenceHours(d);
+    } else total += absenceOverlapInWindow(d, eCurr, 0, 24);
   }
-  if (ePrev.status === 'Falta') {
+  if (ePrev.status === 'Falta' && !(ePrev.absenceScope !== 'Horas' && ePrev.absenceFullMode === 'Jornada de trabalho')) {
     total += absenceOverlapInWindow(prev, ePrev, 24, 48);
   }
   return Math.round(total * 100) / 100;
@@ -1683,8 +1694,8 @@ const SHIFT_ABSENCE_DAYS = {
     { dayKey: 'segunda', label: 'Segunda', hours: 6.5, window: '23:00–06:00' },
     { dayKey: 'terca', label: 'Terça', hours: 6.5, window: '23:00–06:00' },
     { dayKey: 'quarta', label: 'Quarta', hours: 6.5, window: '23:00–06:00' },
-    { dayKey: 'quinta', label: 'Quinta', hours: 6.5, window: '23:00–06:00' },
-    { dayKey: 'sexta', label: 'Sexta', hours: 8.0, window: '23:00–08:30' }
+    { dayKey: 'quinta', label: 'Quinta', hours: 6.6, window: '23:00–06:00' },
+    { dayKey: 'sexta', label: 'Sexta', hours: 9.0, window: '23:00–08:30' }
   ],
   4: [
     { dayKey: 'sabado', label: 'Sábado', hours: 9.0, endTime: '09:30' },
@@ -1694,8 +1705,8 @@ const SHIFT_ABSENCE_DAYS = {
     { dayKey: 'quarta', label: 'Quarta', hours: 6.5, endTime: '06:00' }
   ],
   5: [
-    { dayKey: 'quinta', label: 'Quinta', hours: 6.5, window: '23:00–06:00' },
-    { dayKey: 'sexta', label: 'Sexta', hours: 6.5, window: '23:00–06:00' },
+    { dayKey: 'quinta', label: 'Quinta', hours: 6.6, window: '23:00–06:00' },
+    { dayKey: 'sexta', label: 'Sexta', hours: 6.6, window: '23:00–06:00' },
     { dayKey: 'sabado', label: 'Sábado', hours: 10.0, window: '19:30–06:00' },
     { dayKey: 'domingo', label: 'Domingo', hours: 10.0, window: '19:30–06:00' }
   ]
@@ -2478,7 +2489,7 @@ function about() {
     }
   ];
   const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
-  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3 · Horizon 🌅</b><p class="muted">Versão 11.3.2</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3.3 · Horizon 🌅</b><p class="muted">Versão 11.3.3</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3.3</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
 }
 
 function bindBankEvents() {
