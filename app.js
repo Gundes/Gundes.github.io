@@ -71,6 +71,7 @@ let compareShiftA = state.settings.shift;
 let compareShiftB = state.settings.shift === '3' ? '1' : '3';
 let compareDetailsOpen = false;
 let aiChatOpen = false;
+let santaIntroPlayed = false;
 const AI_SESSION_KEY = 'meusalario_ai_chat_v1';
 const INITIAL_AI_FOLLOW_UPS = ['Resumo do mês', 'Rendimento anual', 'Julho vs agosto', 'Feriados do mês'];
 const INITIAL_AI_MESSAGES = [
@@ -124,6 +125,80 @@ month.setDate(1);
 const save = () => {
   try { localStorage.setItem('meusalario_v1', JSON.stringify(state)); } catch {}
 };
+
+// Passagem única do Pai Natal no trenó no cabeçalho ao entrar na aplicação.
+function playHeaderSantaIntro() {
+  if (santaIntroPlayed) return;
+  const header = document.querySelector('header');
+  if (!header) return;
+  santaIntroPlayed = true;
+
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reducedMotion) return;
+
+  const prevOverflow = header.style.overflow;
+  const prevPosition = header.style.position;
+  if (!prevPosition || getComputedStyle(header).position === 'static') {
+    header.style.position = 'relative';
+  }
+  header.style.overflow = 'hidden';
+
+  if (!document.getElementById('ms-santa-style')) {
+    const st = document.createElement('style');
+    st.id = 'ms-santa-style';
+    st.textContent = `
+      @keyframes msSantaSleighPass {
+        0% {
+          transform: translate3d(-120px, 6px, 0) scaleX(-1);
+          opacity: 0;
+        }
+        12% {
+          opacity: 1;
+        }
+        50% {
+          transform: translate3d(calc(50vw - 24px), -4px, 0) scaleX(-1);
+          opacity: 1;
+        }
+        88% {
+          opacity: 1;
+        }
+        100% {
+          transform: translate3d(calc(100vw + 90px), 4px, 0) scaleX(-1);
+          opacity: 0;
+        }
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  const sleigh = document.createElement('div');
+  sleigh.setAttribute('aria-hidden', 'true');
+  sleigh.textContent = '🛷🎅';
+  sleigh.style.cssText = `
+    position:absolute;
+    top:50%;
+    left:0;
+    margin-top:-13px;
+    font-size:22px;
+    line-height:1;
+    pointer-events:none;
+    user-select:none;
+    z-index:20;
+    white-space:nowrap;
+    filter:drop-shadow(0 2px 6px rgba(0,0,0,.35));
+    animation:msSantaSleighPass 3.2s cubic-bezier(.22,.61,.36,1) 1 forwards;
+  `;
+
+  const cleanup = () => {
+    sleigh.remove();
+    header.style.overflow = prevOverflow;
+    if (prevPosition) header.style.position = prevPosition;
+  };
+
+  sleigh.addEventListener('animationend', cleanup, { once: true });
+  setTimeout(cleanup, 3600);
+  header.appendChild(sleigh);
+}
 
 // Efeito de neve leve sobre o ecrã, sem bloquear interações.
 let snowTimer = null;
@@ -2487,6 +2562,22 @@ function applyInterface() {
  .day.vacation{background:#b9ebc7!important;color:#16304a!important}.day.extra{background:#a8ceff!important;color:#16304a!important}
  html[data-salary-interface=dark]{--bg:#0b1420;--card:#172536;--ink:#e8f0fb;--muted:#b0c4db;--primary:#173e74;--hero2:#2867bd;--line:#30445b;--radius:18px;--shadow:none}
  html[data-salary-interface=dark] .hero{background:linear-gradient(135deg,#142e59,#2867bd)!important}
+ html[data-salary-interface=dark] button,
+ html[data-salary-interface=dark] .primary,
+ html[data-salary-interface=dark] .secondary,
+ html[data-salary-interface=dark] .toggle button,
+ html[data-salary-interface=dark] .month button,
+ html[data-salary-interface=dark] [data-tab],
+ html[data-salary-interface=dark] [data-move],
+ html[data-salary-interface=dark] [data-mode],
+ html[data-salary-interface=dark] [data-menu-tab],
+ html[data-salary-interface=dark] [data-ai-nav],
+ html[data-salary-interface=dark] [data-ai-chip]{color:#ffffff!important}
+ html[data-salary-interface=dark] .secondary,
+ html[data-salary-interface=dark] .toggle button:not(.active),
+ html[data-salary-interface=dark] .month button,
+ html[data-salary-interface=dark] [data-ai-chip]{background:#22364e!important;border-color:#3a5370!important}
+ html[data-salary-interface=dark] .toggle button.active{background:#2867bd!important;color:#ffffff!important}
  html[data-salary-interface=dark] .day.work{background:#394758!important;color:#eaf1f8!important}
  html[data-salary-interface=dark] .day.rest{background:#946330!important;color:white!important}
  html[data-salary-interface=dark] .day.holiday{background:#a58b2f!important;color:white!important}
@@ -2610,6 +2701,7 @@ function render() {
     applyInterface();
     syncSnowEffect();
     bindHeaderLogoMenu();
+    playHeaderSantaIntro();
     const v = $('#view');
     if (!v) return;
     const views = {
