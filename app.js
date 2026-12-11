@@ -126,7 +126,7 @@ const save = () => {
   try { localStorage.setItem('meusalario_v1', JSON.stringify(state)); } catch {}
 };
 
-// Passagem única do Pai Natal no trenó no cabeçalho ao entrar na aplicação.
+// Passagem única do Pai Natal no trenó animado (SVG) no cabeçalho ao entrar na aplicação.
 function playHeaderSantaIntro() {
   if (santaIntroPlayed) return;
   const header = document.querySelector('header');
@@ -147,25 +147,67 @@ function playHeaderSantaIntro() {
     const st = document.createElement('style');
     st.id = 'ms-santa-style';
     st.textContent = `
-      @keyframes msSantaSleighPass {
+      @keyframes msSantaSleighFly {
         0% {
-          transform: translate3d(-120px, 6px, 0) scaleX(-1);
+          transform: translate3d(-190px, 5px, 0);
           opacity: 0;
         }
-        12% {
+        10% {
           opacity: 1;
+        }
+        25% {
+          transform: translate3d(calc(25vw - 45px), -3px, 0);
         }
         50% {
-          transform: translate3d(calc(50vw - 24px), -4px, 0) scaleX(-1);
+          transform: translate3d(calc(50vw - 65px), 4px, 0);
           opacity: 1;
         }
-        88% {
+        75% {
+          transform: translate3d(calc(75vw - 85px), -3px, 0);
+        }
+        90% {
           opacity: 1;
         }
         100% {
-          transform: translate3d(calc(100vw + 90px), 4px, 0) scaleX(-1);
+          transform: translate3d(calc(100vw + 60px), 3px, 0);
           opacity: 0;
         }
+      }
+      @keyframes msReindeerLegA {
+        0%, 100% { transform: rotate(-18deg); }
+        50% { transform: rotate(22deg); }
+      }
+      @keyframes msReindeerLegB {
+        0%, 100% { transform: rotate(20deg); }
+        50% { transform: rotate(-18deg); }
+      }
+      @keyframes msSleighBob {
+        0%, 100% { transform: translateY(0px) rotate(-1deg); }
+        50% { transform: translateY(-2.5px) rotate(1.2deg); }
+      }
+      @keyframes msSparkleTwinkle {
+        0%, 100% { opacity: 0.25; transform: scale(0.75); }
+        50% { opacity: 1; transform: scale(1.25); }
+      }
+      .ms-reindeer-leg-a {
+        transform-box: fill-box;
+        transform-origin: top center;
+        animation: msReindeerLegA 0.34s ease-in-out infinite;
+      }
+      .ms-reindeer-leg-b {
+        transform-box: fill-box;
+        transform-origin: top center;
+        animation: msReindeerLegB 0.34s ease-in-out infinite;
+      }
+      .ms-sleigh-bob {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: msSleighBob 0.7s ease-in-out infinite;
+      }
+      .ms-sparkle {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: msSparkleTwinkle 0.65s ease-in-out infinite;
       }
     `;
     document.head.appendChild(st);
@@ -173,20 +215,67 @@ function playHeaderSantaIntro() {
 
   const sleigh = document.createElement('div');
   sleigh.setAttribute('aria-hidden', 'true');
-  sleigh.textContent = '🛷🎅';
   sleigh.style.cssText = `
     position:absolute;
     top:50%;
     left:0;
-    margin-top:-13px;
-    font-size:22px;
-    line-height:1;
+    margin-top:-20px;
+    width:156px;
+    height:40px;
     pointer-events:none;
     user-select:none;
     z-index:20;
-    white-space:nowrap;
     filter:drop-shadow(0 2px 6px rgba(0,0,0,.35));
-    animation:msSantaSleighPass 3.2s cubic-bezier(.22,.61,.36,1) 1 forwards;
+    animation:msSantaSleighFly 3.6s cubic-bezier(.22,.61,.36,1) 1 forwards;
+  `;
+
+  sleigh.innerHTML = `
+    <svg viewBox="0 0 160 44" width="156" height="40" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <!-- Estrelinhas de rasto -->
+      <circle class="ms-sparkle" cx="10" cy="14" r="2" fill="#ffe066"/>
+      <circle class="ms-sparkle" cx="22" cy="27" r="1.6" fill="#ffffff" style="animation-delay:.2s"/>
+      <circle class="ms-sparkle" cx="33" cy="11" r="1.8" fill="#ffd43b" style="animation-delay:.4s"/>
+
+      <g class="ms-sleigh-bob">
+        <!-- Trenó -->
+        <path d="M40 33H88C93.5 33 97 29.5 98 25" stroke="#ffd43b" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M50 33V29M82 33V29" stroke="#ffd43b" stroke-width="2" stroke-linecap="round"/>
+        <path d="M43 19H87C87 25.5 82 29.5 75 29.5H52C46.5 29.5 43 25.2 43 19Z" fill="#d92638"/>
+        <path d="M43 19C41.5 16.5 41.5 14 43 12.5" stroke="#ffd43b" stroke-width="2.2" stroke-linecap="round"/>
+
+        <!-- Saco de presentes -->
+        <path d="M51 19C49.5 14.5 52.5 11 57 11C61.5 11 64.5 14.5 63 19H51Z" fill="#c89b3c"/>
+
+        <!-- Pai Natal -->
+        <circle cx="71" cy="12" r="4.6" fill="#ffd8b8"/>
+        <path d="M67.2 13.2C67.2 16.4 69 18.2 71 18.2C73 18.2 74.8 16.4 74.8 13.2H67.2Z" fill="#ffffff"/>
+        <path d="M66.2 10.5C67.5 6.3 73.8 5.8 77.2 9.5L74.5 10.6C72.2 8.7 69.2 8.9 66.2 10.5Z" fill="#d92638"/>
+        <circle cx="77.8" cy="9.8" r="2" fill="#ffffff"/>
+        <path d="M65.5 19.5H76.5L75.2 25.5H66.8L65.5 19.5Z" fill="#d92638"/>
+        <path d="M74.5 20.5L82 17.5" stroke="#d92638" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="82.6" cy="17.2" r="1.8" fill="#ffffff"/>
+
+        <!-- Corda até à rena -->
+        <path d="M83 17.2L115 16.5" stroke="#ffe8a3" stroke-width="1.3" stroke-dasharray="2.5 1.5"/>
+
+        <!-- Rena -->
+        <g class="ms-reindeer-leg-b">
+          <path d="M119 24L116 33" stroke="#7c4724" stroke-width="2.3" stroke-linecap="round"/>
+          <path d="M129 24L132 33" stroke="#7c4724" stroke-width="2.3" stroke-linecap="round"/>
+        </g>
+        <g class="ms-reindeer-leg-a">
+          <path d="M121 24L123 33" stroke="#9a5b32" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M131 24L129 33" stroke="#9a5b32" stroke-width="2.4" stroke-linecap="round"/>
+        </g>
+        <ellipse cx="125" cy="20.5" rx="8.5" ry="4.6" fill="#9a5b32"/>
+        <path d="M116.8 19.2L113.5 17.5" stroke="#9a5b32" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="134.5" cy="15.5" r="4.2" fill="#9a5b32"/>
+        <!-- Nariz vermelho da rena -->
+        <circle cx="138.8" cy="15.8" r="1.7" fill="#ff3b30"/>
+        <!-- Chifres -->
+        <path d="M133.5 11.8L131.5 7.5M132.4 9.5L130 9.2M135.5 11.8L137.5 7.2M136.4 9.4L139 9" stroke="#f3d59b" stroke-width="1.5" stroke-linecap="round"/>
+      </g>
+    </svg>
   `;
 
   const cleanup = () => {
@@ -196,9 +285,10 @@ function playHeaderSantaIntro() {
   };
 
   sleigh.addEventListener('animationend', cleanup, { once: true });
-  setTimeout(cleanup, 3600);
+  setTimeout(cleanup, 4000);
   header.appendChild(sleigh);
 }
+
 
 // Efeito de neve leve sobre o ecrã, sem bloquear interações.
 let snowTimer = null;
