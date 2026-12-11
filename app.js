@@ -45,6 +45,7 @@ state.settings = {
   depend: '0',
   youth: 'false',
   youthYear: '1',
+  snowEffect: 'true',
   ...(state.settings && typeof state.settings === 'object' ? state.settings : {})
 };
 if (!VALID_SHIFTS.includes(+state.settings.shift)) {
@@ -52,6 +53,9 @@ if (!VALID_SHIFTS.includes(+state.settings.shift)) {
 }
 if (!['1', '2', '3', '4', 'all'].includes(String(state.settings.mealAllowanceDays))) {
   state.settings.mealAllowanceDays = 'all';
+}
+if (!['true', 'false'].includes(String(state.settings.snowEffect))) {
+  state.settings.snowEffect = 'true';
 }
 state.days = (state.days && typeof state.days === 'object') ? state.days : {};
 state.suggestions = (state.suggestions && typeof state.suggestions === 'object') ? state.suggestions : {};
@@ -120,6 +124,98 @@ month.setDate(1);
 const save = () => {
   try { localStorage.setItem('meusalario_v1', JSON.stringify(state)); } catch {}
 };
+
+// Efeito de neve leve sobre o ecrã, sem bloquear interações.
+let snowTimer = null;
+
+function stopSnow() {
+  if (snowTimer) {
+    clearInterval(snowTimer);
+    snowTimer = null;
+  }
+  const layer = document.getElementById('ms-snow-layer');
+  if (layer) layer.remove();
+}
+
+function spawnFlake(layer) {
+  const flake = document.createElement('span');
+  const size = 4 + Math.random() * 6;
+  const startLeft = Math.random() * 100;
+  const drift = (Math.random() - 0.5) * 90;
+  const duration = 6.5 + Math.random() * 6.5;
+  const opacity = 0.45 + Math.random() * 0.45;
+
+  flake.textContent = '❄';
+  flake.style.cssText = `
+    position:absolute;
+    top:-24px;
+    left:${startLeft.toFixed(2)}%;
+    font-size:${size.toFixed(1)}px;
+    line-height:1;
+    color:#ffffff;
+    opacity:${opacity.toFixed(2)};
+    text-shadow:0 1px 4px rgba(15,35,65,.35);
+    pointer-events:none;
+    user-select:none;
+    will-change:transform,opacity;
+    animation:msSnowFall ${duration.toFixed(2)}s linear forwards;
+    --ms-drift:${drift.toFixed(1)}px;
+  `;
+
+  flake.addEventListener('animationend', () => flake.remove(), { once: true });
+  layer.appendChild(flake);
+}
+
+function syncSnowEffect() {
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const enabled = state.settings.snowEffect === 'true' && !reducedMotion;
+  if (!enabled) {
+    stopSnow();
+    return;
+  }
+
+  let styleEl = document.getElementById('ms-snow-style');
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = 'ms-snow-style';
+    styleEl.textContent = `
+      @keyframes msSnowFall {
+        0% {
+          transform: translate3d(0, 0, 0) rotate(0deg);
+        }
+        50% {
+          transform: translate3d(calc(var(--ms-drift, 20px) * 0.6), 50vh, 0) rotate(180deg);
+        }
+        100% {
+          transform: translate3d(var(--ms-drift, 20px), 105vh, 0) rotate(360deg);
+        }
+      }
+    `;
+    document.head.appendChild(styleEl);
+  }
+
+  let layer = document.getElementById('ms-snow-layer');
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.id = 'ms-snow-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:990;overflow:hidden';
+    document.body.appendChild(layer);
+    for (let i = 0; i < 14; i++) {
+      setTimeout(() => {
+        if (document.getElementById('ms-snow-layer')) spawnFlake(layer);
+      }, i * 260);
+    }
+  }
+
+  if (!snowTimer) {
+    snowTimer = setInterval(() => {
+      const currentLayer = document.getElementById('ms-snow-layer');
+      if (!currentLayer || currentLayer.childElementCount > 45) return;
+      spawnFlake(currentLayer);
+    }, 550);
+  }
+}
 
 const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const mk = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
@@ -220,7 +316,6 @@ function absenceOverlapInWindow(entryOriginDate, entry, winStart, winEnd) {
     const breakDed = (jw.breakHours || 0) * (overlap / totalLen);
     return Math.max(0, overlap - breakDed);
   }
-  // Dia civil: apenas o dia civil da falta (00h–24h na origem, ou após meia-noite se houver continuação de turno na origem)
   const sh = schedule(entryOriginDate);
   if (!sh || sh.end <= sh.start) return 0;
   const overlap = Math.max(0, Math.min(winEnd, sh.end) - Math.max(winStart, sh.start));
@@ -1514,6 +1609,10 @@ function settings() {
         <option value="sunset" ${s.interfaceTheme === 'sunset' ? 'selected' : ''}>Sunset Amber</option>
         <option value="oled" ${s.interfaceTheme === 'oled' ? 'selected' : ''}>Midnight OLED</option>
       </select>
+      <label class="check" style="margin-top:12px">
+        <input type="checkbox" name="snowEffect" value="true" ${s.snowEffect === 'true' ? 'checked' : ''}>
+        <span>❄️ Efeito de neve no ecrã</span>
+      </label>
     </div>
     <button class="primary">Guardar definições</button>
   </form>
@@ -2509,6 +2608,7 @@ function bindBankEvents() {
 function render() {
   try {
     applyInterface();
+    syncSnowEffect();
     bindHeaderLogoMenu();
     const v = $('#view');
     if (!v) return;
@@ -2775,6 +2875,7 @@ function render() {
           if (!['1', '2', '3', '4', 'all'].includes(String(raw.mealAllowanceDays))) {
             raw.mealAllowanceDays = 'all';
           }
+          raw.snowEffect = x.target.querySelector('[name=snowEffect]')?.checked ? 'true' : 'false';
           state.settings = { ...state.settings, ...raw };
           save();
           tab = 'home';
@@ -2803,6 +2904,9 @@ function render() {
             const d = JSON.parse(await f.text());
             if (!d.settings || !d.days) throw Error('Formato inválido');
             state.settings = { ...state.settings, ...d.settings };
+            if (!['true', 'false'].includes(String(state.settings.snowEffect))) {
+              state.settings.snowEffect = 'true';
+            }
             state.days = d.days;
             state.suggestions = d.suggestions || {};
             state.bankUsage = Array.isArray(d.bankUsage) ? d.bankUsage : [];
