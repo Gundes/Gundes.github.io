@@ -286,15 +286,14 @@ function paidAbsenceWindow(d, e) {
   return [Math.max(sh.start, start), Math.min(sh.end, start + duration)];
 }
 
-  // Horas de desconto acordadas por jornada de trabalho (não por dia civil).
-  function jornadaAbsenceHours(d) {
-    const w = weekday(d), shift = +state.settings.shift;
-    if (shift === 0 || shift === 1 || shift === 2) return w >= 1 && w <= 5 ? 8 : 0;
-    if (shift === 3) return w >= 1 && w <= 4 ? 6.5 : w === 5 ? 9 : 0;
-    if (shift === 4) return w >= 1 && w <= 3 ? 6.5 : w === 6 || w === 7 ? 9 : 0;
-    if (shift === 5) return w === 4 || w === 5 ? 6.6 : w === 6 || w === 7 ? 10 : 0;
-    return 0;
-  }
+function jornadaAbsenceHours(d){
+ const w=weekday(d),sh=+state.settings.shift;
+ if(sh===0||sh===1||sh===2)return w<=5?8:0;
+ if(sh===3)return w<=4?6.5:w===5?9:0;
+ if(sh===4)return w<=3?6.5:(w===6||w===7?9:0);
+ if(sh===5)return w===4||w===5?6.5:(w===6||w===7?10:0);
+ return 0;
+}
 function absenceHoursOnDate(d) {
   const prev = new Date(d);
   prev.setDate(prev.getDate() - 1);
@@ -302,11 +301,9 @@ function absenceHoursOnDate(d) {
   const eCurr = baseEntry(kCurr), ePrev = baseEntry(kPrev);
   let total = 0;
   if (eCurr.status === 'Falta') {
-    if (eCurr.absenceScope !== 'Horas' && eCurr.absenceFullMode === 'Jornada de trabalho') {
-      if (!rules?.holidays?.[kCurr] && shiftJourneyWindow(d)) total += jornadaAbsenceHours(d);
-    } else total += absenceOverlapInWindow(d, eCurr, 0, 24);
+    if(eCurr.absenceScope!=='Horas'&&eCurr.absenceFullMode==='Jornada de trabalho'){if(!rules?.holidays?.[kCurr]&&shiftJourneyWindow(d))total+=jornadaAbsenceHours(d)}else total+=absenceOverlapInWindow(d,eCurr,0,24);
   }
-  if (ePrev.status === 'Falta' && !(ePrev.absenceScope !== 'Horas' && ePrev.absenceFullMode === 'Jornada de trabalho')) {
+  if (ePrev.status === 'Falta' && !(ePrev.absenceScope!=='Horas'&&ePrev.absenceFullMode==='Jornada de trabalho')) {
     total += absenceOverlapInWindow(prev, ePrev, 24, 48);
   }
   return Math.round(total * 100) / 100;
@@ -1694,7 +1691,7 @@ const SHIFT_ABSENCE_DAYS = {
     { dayKey: 'segunda', label: 'Segunda', hours: 6.5, window: '23:00–06:00' },
     { dayKey: 'terca', label: 'Terça', hours: 6.5, window: '23:00–06:00' },
     { dayKey: 'quarta', label: 'Quarta', hours: 6.5, window: '23:00–06:00' },
-    { dayKey: 'quinta', label: 'Quinta', hours: 6.6, window: '23:00–06:00' },
+    { dayKey: 'quinta', label: 'Quinta', hours: 6.5, window: '23:00–06:00' },
     { dayKey: 'sexta', label: 'Sexta', hours: 9.0, window: '23:00–08:30' }
   ],
   4: [
@@ -1705,8 +1702,8 @@ const SHIFT_ABSENCE_DAYS = {
     { dayKey: 'quarta', label: 'Quarta', hours: 6.5, endTime: '06:00' }
   ],
   5: [
-    { dayKey: 'quinta', label: 'Quinta', hours: 6.6, window: '23:00–06:00' },
-    { dayKey: 'sexta', label: 'Sexta', hours: 6.6, window: '23:00–06:00' },
+    { dayKey: 'quinta', label: 'Quinta', hours: 6.5, window: '23:00–06:00' },
+    { dayKey: 'sexta', label: 'Sexta', hours: 6.5, window: '23:00–06:00' },
     { dayKey: 'sabado', label: 'Sábado', hours: 10.0, window: '19:30–06:00' },
     { dayKey: 'domingo', label: 'Domingo', hours: 10.0, window: '19:30–06:00' }
   ]
@@ -2421,7 +2418,7 @@ function applyInterface() {
 function about() {
   const releases = [
     {
-      version: '11.3',
+      version: '11.3.3',
       notes: [
         ['Add', 'Na marcação de Falta com Dia completo no calendário, nova caixa para escolher entre Dia civil (00:00–24:00) e Jornada de trabalho (com cálculo por jornada nos turnos 3.º, 4.º e 5.º).'],
         ['Add', 'Comparação direta de dois meses no chat do Assistente de Cálculos (ex.: "julho vs agosto" ou "diferença do mês passado para este"), médias e picos anuais, consulta de feriados da fábrica no mês e respostas sobre perfil ativo e regras da aplicação.'],
@@ -2621,7 +2618,7 @@ function render() {
                 method: 'POST',
                 mode: 'no-cors',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ ...entry, appVersion: '11.3.2' })
+                body: JSON.stringify({ ...entry, appVersion: '11.3.3' })
               });
               entry.sentRemote = true;
             } catch {}
