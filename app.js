@@ -1039,7 +1039,18 @@ if(!history.state?.msPage)history.replaceState({msPage:'home'},'','#home');
 const APP_LINK='https://gundes.github.io';
 async function shareNative(){if(navigator.share){try{await navigator.share({title:'Meu Salário',url:APP_LINK})}catch(e){if(e.name!=='AbortError')console.warn(e)}}else await copyLink()}
 async function copyLink(){try{await navigator.clipboard.writeText(APP_LINK);alert('Link copiado!')}catch{prompt('Copia o link:',APP_LINK)}}
-function shareView(){const text=encodeURIComponent('Experimenta o Meu Salário: '+APP_LINK);return `<h1>Partilhar aplicação</h1><div class="card"><h2>Partilhar o Meu Salário</h2><button id="shareNative" class="primary">📲 Partilhar pelo telemóvel</button><button id="copyLink" class="secondary">📋 Copiar link</button><a class="secondary" style="display:block;text-align:center;padding:12px" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${text}">WhatsApp</a><a class="secondary" style="display:block;text-align:center;padding:12px" href="sms:?body=${text}">SMS</a><button id="shareMessenger" class="secondary">Messenger (partilha do dispositivo)</button><button id="shareInstagram" class="secondary">Instagram (partilha do dispositivo)</button></div>`}
+function shareView(){
+ const message=encodeURIComponent('Experimenta o Meu Salário: '+APP_LINK);
+ const tile=(icon,title,subtitle,id,href)=>href?`<a href="${href}" target="_blank" rel="noopener noreferrer" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;min-height:108px;padding:13px 7px;border:1px solid var(--line,#dce5ee);border-radius:16px;background:var(--card,#fff);color:var(--ink,#243448);text-decoration:none"><span style="font-size:29px">${icon}</span><strong>${title}</strong><small style="opacity:.7">${subtitle}</small></a>`:`<button type="button" id="${id}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:108px;padding:13px 7px;border:1px solid var(--line,#dce5ee);border-radius:16px;background:var(--card,#fff);color:var(--ink,#243448);cursor:pointer"><span style="font-size:29px">${icon}</span><strong>${title}</strong><small style="opacity:.7">${subtitle}</small></button>`;
+ return `<h1>Partilhar aplicação</h1><div class="card" style="text-align:center"><div style="font-size:40px">🔗</div><h2>Partilha o Meu Salário</h2><p class="muted">Escolhe como queres enviar a aplicação.</p><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0">
+ ${tile('💬','WhatsApp','Enviar mensagem',null,'https://wa.me/?text='+message)}
+ ${tile('✉️','SMS','Mensagem de texto',null,'sms:?body='+message)}
+ ${tile('💙','Messenger','Escolher na partilha','shareMessenger')}
+ ${tile('📸','Instagram','Escolher na partilha','shareInstagram')}
+ ${tile('📋','Copiar link','Guardar endereço','copyLink')}
+ ${tile('📲','Mais opções','Partilha do telemóvel','shareNative')}
+ </div><label style="text-align:left;display:block">Endereço da aplicação</label><input value="${APP_LINK}" readonly aria-label="Endereço da aplicação" style="width:100%;font-size:13px"></div>`;
+}
 let installEvent=null,installAsked=false;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;if(installAsked||window.matchMedia?.('(display-mode: standalone)').matches)return;installAsked=true;setTimeout(()=>{if(!installEvent)return;const box=document.createElement('div');box.id='ms-install';box.className='modal';box.innerHTML='<div class="sheet"><h2>Instalar Meu Salário?</h2><button id="ms-install-yes" class="primary">Instalar</button><button id="ms-install-no" class="secondary">Agora não</button></div>';document.body.appendChild(box);box.querySelector('#ms-install-no').onclick=()=>box.remove();box.querySelector('#ms-install-yes').onclick=async()=>{box.remove();const prompt=installEvent;installEvent=null;await prompt?.prompt()};},1000)});
 window.addEventListener('appinstalled',()=>{installEvent=null;document.getElementById('ms-install')?.remove()});
@@ -1104,11 +1115,12 @@ function openMainMenu() {
 
 function bindHeaderLogoMenu(){
  const h=document.querySelector('header');if(!h)return;
- h.style.display='flex';h.style.alignItems='center';h.style.gap='8px';
+ h.style.cssText+=';display:flex;align-items:center;justify-content:space-between;gap:10px';
  let menu=h.querySelector('#ms-visible-menu');if(!menu){menu=document.createElement('button');menu.id='ms-visible-menu';menu.type='button';h.prepend(menu)}
- menu.textContent='☰ Menu';menu.style.cssText='order:0;padding:9px 12px;border-radius:10px;border:1px solid #ffffff55;background:#ffffff22;color:white;font-weight:700';menu.onclick=openMainMenu;
- const logo=h.querySelector('#appLogo,.logo,[data-logo]');if(logo){logo.style.cssText+=';order:2;margin-left:auto;';logo.querySelectorAll('b,strong').forEach(x=>{if(/meu sal[aá]rio/i.test(x.textContent))x.style.display='none'})}
- let credit=h.querySelector('.credit');if(!credit){credit=document.createElement('span');credit.className='credit';h.appendChild(credit)}credit.textContent='Powered by Helder';credit.style.cssText='order:3;color:white;font-size:11px;text-align:right';
+ menu.textContent='☰ Menu';menu.setAttribute('aria-label','Abrir menu principal');menu.style.cssText='order:0;flex-shrink:0;padding:10px 14px;border:1px solid #ffffff55;border-radius:11px;background:#ffffff22;color:white;font-size:15px;font-weight:700';menu.onclick=openMainMenu;
+ for(const el of [...h.children])if(el!==menu)el.style.display='none';
+ let credit=h.querySelector('#ms-header-credit');if(!credit){credit=document.createElement('span');credit.id='ms-header-credit';h.appendChild(credit)}
+ credit.textContent='Powered by Helder';credit.style.cssText='display:block;order:2;margin-left:auto;text-align:right;color:white;font-size:12px;font-weight:600';
 }
 
 function nightHoursByHalf(y = month.getFullYear(), m = month.getMonth() + 1) {
