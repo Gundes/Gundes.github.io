@@ -7,7 +7,7 @@ const escapeHtml = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<',
 // URL da Aplicação Web (Web App) do Google Apps Script ligado ao teu Google Sheets.
 const FEEDBACK_ENDPOINT = 'https://script.google.com/macros/s/AKfycbztO71UD4M4ZaJQVVjgeghpePB4st7YhgPQFNW8xILJR9X2Yb8kC_CZZGgXMDvpKKBHMA/exec';
 
-const APP_VERSION = '11.3.9';
+const APP_VERSION = '11.4.0';
 
 const SHIFT_OPTIONS = [
   { value: '0', label: 'Turno Normal' },
@@ -1014,24 +1014,17 @@ const row = (a, b) => `<div class="row"><span>${a}</span><strong>${b}</strong></
 const monthBar = () => `<div class="month"><button data-move="-1">‹</button><b>${month.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })}</b><button data-move="1">›</button></div>`;
 
 // Obtém o logótipo real utilizado pela aplicação no DOM (ou recurso local logo.png/logo.svg), com fallback seguro.
-function appLogoMarkup(sizePx = 24, extraStyle = '') {
-  const header = document.querySelector('header');
-  const existingImg = header?.querySelector('img') || document.querySelector('#appLogo img, .logo img, [data-logo] img');
-  if (existingImg && existingImg.getAttribute('src')) {
-    return `<img src="${escapeHtml(existingImg.getAttribute('src'))}" alt="Logótipo Meu Salário" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;border-radius:6px;flex-shrink:0;${extraStyle}">`;
+let cachedLogoMarkup = null;
+function appLogoMarkup(sizePx=24,extraStyle='') {
+  if(!cachedLogoMarkup){
+    const original=document.querySelector('header img:not(#ms-header-logo img), header svg:not(#ms-header-logo svg)');
+    if(original?.tagName?.toLowerCase()==='img'&&original.getAttribute('src'))cachedLogoMarkup={type:'img',src:original.getAttribute('src')};
+    else if(original?.tagName?.toLowerCase()==='svg')cachedLogoMarkup={type:'svg',markup:original.outerHTML};
+    else cachedLogoMarkup={type:'img',src:'logo.png'};
   }
-  const existingSvg = header?.querySelector('svg') || document.querySelector('#appLogo svg, .logo svg, [data-logo] svg');
-  if (existingSvg) {
-    const clone = existingSvg.cloneNode(true);
-    clone.setAttribute('width', String(sizePx));
-    clone.setAttribute('height', String(sizePx));
-    clone.style.cssText = `width:${sizePx}px;height:${sizePx}px;flex-shrink:0;${extraStyle}`;
-    return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${sizePx}px;height:${sizePx}px;flex-shrink:0">${clone.outerHTML}</span>`;
-  }
-  return `<img src="logo.png" alt="Logótipo Meu Salário" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('span'),{textContent:'💶',style:'font-size:${sizePx}px;line-height:1'}))" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;border-radius:6px;flex-shrink:0;${extraStyle}">`;
+  if(cachedLogoMarkup.type==='svg')return `<span style="display:inline-flex;width:${sizePx}px;height:${sizePx}px;${extraStyle}">${cachedLogoMarkup.markup}</span>`;
+  return `<img src="${escapeHtml(cachedLogoMarkup.src)}" alt="Logótipo Meu Salário" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;border-radius:6px;${extraStyle}" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('span'),{textContent:'💶',style:'font-size:${sizePx}px'}))">`;
 }
-
-// Mini popup temporário na parte inferior com o logótipo da app e aviso "Link copiado".
 function showLinkCopiedToast() {
   if (!document.getElementById('ms-copy-toast-style')) {
     const st = document.createElement('style');
@@ -2738,6 +2731,20 @@ function showDay(k) {
 }
 
 // Impacto líquido do suplementar: bruto extra - 11% Segurança Social - % efetiva de descontos de IRS no mês simulado.
+function marginalIrsForExtra(d,grossExtra){
+  if(!(grossExtra>0))return 0;
+  const original=state.settings;
+  const p=profileAt(d);
+  try{
+    state.settings={...original,...p};
+    const current=calc(d.getFullYear(),d.getMonth()+1);
+    const taxable=Math.max(0,current.gross-current.subsidy-current.mealExemptPay);
+    // Incremental withholding, not a constant effective percentage.
+    const before=taxAfterYouth(irsFor(taxable),taxable);
+    const after=taxAfterYouth(irsFor(taxable+grossExtra),taxable+grossExtra);
+    return Math.round(Math.max(0,after-before)*100)/100;
+  }finally{state.settings=original}
+}
 function simulateExtra() {
   const day = $('#simDate').value, start = $('#simStart').value, duration = num($('#simDuration').value);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(hval(start)) || duration <= 0 || duration > 24) {
@@ -2746,18 +2753,19 @@ function simulateExtra() {
   }
   const d = new Date(day + 'T12:00:00');
   if (Number.isNaN(d.getTime())) return;
-  const s = state.settings, div = shiftDivisor(s.shift);
+  const profile = profileAt(d), s = {...state.settings,...profile}, div = shiftDivisor(s.shift);
   const rate = (num(s.base) + num(s.seniority) * 42.81) * 12 / (div * 52);
   const payment = $('#simPayment').value;
   const result = supplement(d, { status: 'Trabalho suplementar', extraStart: start, duration: String(duration), breakPunch: $('#simPause').checked, payment }, rate);
   const grossDelta = result.pay;
   const monthSummary = calc(d.getFullYear(), d.getMonth() + 1);
   const taxableMonthBase = Math.max(0, monthSummary.gross - monthSummary.subsidy - monthSummary.mealExemptPay);
-  const monthIrsRate = effectiveTaxRateFor(taxableMonthBase);
+  const baseIrs = monthSummary.irs;
+    const monthIrsRate = taxableMonthBase>0 ? baseIrs/taxableMonthBase : 0;
   const ssDelta = grossDelta > 0 ? Math.round(grossDelta * 0.11 * 100) / 100 : 0;
-  const irsDelta = grossDelta > 0 ? Math.round(grossDelta * monthIrsRate * 100) / 100 : 0;
+  const irsDelta = grossDelta > 0 ? marginalIrsForExtra(d,grossDelta) : 0;
   const netDelta = Math.max(0, Math.round((grossDelta - ssDelta - irsDelta) * 100) / 100);
-  const irsPctLabel = (monthIrsRate * 100).toFixed(1).replace('.', ',') + '%';
+  const irsPctLabel = (grossDelta>0 ? irsDelta/grossDelta*100 : 0).toFixed(1).replace('.', ',') + '%';
   $('#simResult').innerHTML =
     '<div class="row"><span>Tipo de dia</span><strong>' + (rest(d) ? 'Folga' : 'Trabalho') + '</strong></div>' +
     row('Horas noturnas', result.night.toFixed(2) + ' h') +
