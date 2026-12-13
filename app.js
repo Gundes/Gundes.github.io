@@ -1031,75 +1031,6 @@ function appLogoMarkup(sizePx = 24, extraStyle = '') {
   return `<img src="logo.png" alt="Logótipo Meu Salário" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('span'),{textContent:'💶',style:'font-size:${sizePx}px;line-height:1'}))" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;border-radius:6px;flex-shrink:0;${extraStyle}">`;
 }
 
-  // Navegação interna integrada no botão Voltar do navegador e da PWA.
-  const APP_TABS = new Set(['home','calendar','salary','compare','bank','vacations','simulator','annual','feedback','settings','about','share']);
-  function navigateTo(next) {
-    if (!APP_TABS.has(next)) return;
-    if (tab !== next) {
-      tab = next;
-      try { history.pushState({ meuSalarioTab: next }, '', location.pathname + location.search); } catch {}
-    }
-    render();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-  try { history.replaceState({ meuSalarioTab: 'home' }, '', location.pathname + location.search); } catch {}
-  window.addEventListener('popstate', event => {
-    tab = APP_TABS.has(event.state?.meuSalarioTab) ? event.state.meuSalarioTab : 'home';
-    document.getElementById('ms-logo-menu')?.remove();
-    render();
-  });
-  const SHARE_LINK = 'https://gundes.github.io';
-  async function copyShareLink() {
-    try { await navigator.clipboard.writeText(SHARE_LINK); alert('Link copiado!'); }
-    catch {
-      const input = document.createElement('textarea'); input.value = SHARE_LINK;
-      input.style.cssText = 'position:fixed;left:-9999px';document.body.appendChild(input);
-      input.select();const ok = document.execCommand('copy');input.remove();
-      alert(ok ? 'Link copiado!' : 'Copia este link: ' + SHARE_LINK);
-    }
-  }
-  async function nativeShare() {
-    if (typeof navigator.share === 'function') {
-      try { await navigator.share({title:'Meu Salário',text:'Experimenta o Meu Salário:',url:SHARE_LINK}); }
-      catch (err) { if (err?.name !== 'AbortError') await copyShareLink(); }
-    } else await copyShareLink();
-  }
-  function shareView() {
-    const text = encodeURIComponent('Experimenta o Meu Salário: ' + SHARE_LINK);
-    const url = encodeURIComponent(SHARE_LINK);
-    return `<h1>Partilhar aplicação</h1><div class="card"><h2>Meu Salário</h2><p>Partilha a aplicação com amigos e colegas.</p>
-      <label>Link da aplicação</label><input readonly value="${SHARE_LINK}" aria-label="Link da aplicação">
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px">
-        <button class="primary" type="button" id="shareNative">📲 Partilhar...</button>
-        <button class="secondary" type="button" id="shareCopy">📋 Copiar link</button>
-        <a class="secondary" style="text-align:center;padding:12px;border-radius:10px;text-decoration:none" href="https://wa.me/?text=${text}" target="_blank" rel="noopener noreferrer">💬 WhatsApp</a>
-        <a class="secondary" style="text-align:center;padding:12px;border-radius:10px;text-decoration:none" href="sms:?body=${text}">✉️ SMS</a>
-        <a class="secondary" style="text-align:center;padding:12px;border-radius:10px;text-decoration:none" href="#" data-share-messenger="1">💙 Messenger</a>
-        <button class="secondary" type="button" id="shareInstagram">📸 Instagram</button>
-      </div><p class="muted" style="font-size:12px">Para Instagram e Messenger, usa a partilha do telemóvel para escolher a aplicação disponível.</p>
-    </div>`;
-  }
-  let deferredInstallPrompt = null;
-  let installOfferShown = false;
-  function isInstalledApp() { return window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true; }
-  function offerInstall() {
-    if (installOfferShown || isInstalledApp() || !deferredInstallPrompt) return;
-    installOfferShown = true;
-    const modal = document.createElement('div');modal.id='ms-install-offer';modal.className='modal';
-    modal.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="Instalar Meu Salário"><h2>Instalar Meu Salário?</h2><p>Podes abrir a aplicação diretamente no telemóvel, sem procurar no navegador.</p><button class="primary" id="ms-install-now" type="button">Instalar</button><button class="secondary" id="ms-install-later" type="button">Agora não</button></div>`;
-    document.body.appendChild(modal);
-    modal.querySelector('#ms-install-later').onclick=()=>modal.remove();
-    modal.querySelector('#ms-install-now').onclick=async()=>{
-      modal.remove();const promptEvent=deferredInstallPrompt;deferredInstallPrompt=null;
-      if(promptEvent)try { await promptEvent.prompt(); } catch {}
-    };
-  }
-  window.addEventListener('beforeinstallprompt', event=>{
-    event.preventDefault();deferredInstallPrompt=event;
-    // Uma proposta por abertura, apenas quando o navegador permite instalar.
-    setTimeout(offerInstall,1200);
-  });
-  window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;document.getElementById('ms-install-offer')?.remove()});
 // Menu de navegação aberto ao clicar no logótipo em cima à esquerda
 function openMainMenu() {
   const existing = document.getElementById('ms-logo-menu');
@@ -1119,8 +1050,7 @@ function openMainMenu() {
     ['annual', '📊', 'Rendimento anual'],
     ['feedback', '💡', 'Sugestões para a app'],
     ['settings', '⚙️', 'Definições'],
-    ['about', 'ℹ️', 'Acerca da aplicação'],
-      ['share', '📤', 'Partilhar aplicação']
+    ['about', 'ℹ️', 'Acerca da aplicação']
   ];
 
   const overlay = document.createElement('div');
@@ -1156,42 +1086,32 @@ function openMainMenu() {
 
   overlay.querySelectorAll('[data-menu-tab]').forEach(btn => {
     btn.onclick = () => {
+      tab = btn.dataset.menuTab;
       overlay.remove();
-      navigateTo(btn.dataset.menuTab);
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     };
   });
 }
 
 function bindHeaderLogoMenu() {
-  const header = document.querySelector('header');
-  if (!header) return;
-  const logoTarget =
-    header.querySelector('#appLogo, .logo, [data-logo]') ||
-    header.firstElementChild ||
-    header;
-
-    let menuButton = header.querySelector('#ms-visible-menu');
-    if (!menuButton) {
-      menuButton = document.createElement('button');menuButton.id='ms-visible-menu';menuButton.type='button';
-      menuButton.textContent='☰ Menu';menuButton.setAttribute('aria-label','Abrir menu principal');
-      menuButton.style.cssText='margin-left:auto;flex-shrink:0;background:rgba(255,255,255,.16);color:white;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:9px 12px;font-size:14px;font-weight:750;cursor:pointer';
-      header.appendChild(menuButton);
-    }
-    menuButton.onclick = ev => { ev.preventDefault();ev.stopPropagation();openMainMenu(); };
-  logoTarget.style.cursor = 'pointer';
-  logoTarget.setAttribute('role', 'button');
-  logoTarget.setAttribute('tabindex', '0');
-  logoTarget.setAttribute('title', 'Abrir menu');
-  logoTarget.onclick = ev => {
-    ev.preventDefault();
-    openMainMenu();
-  };
-  logoTarget.onkeydown = ev => {
-    if (ev.key === 'Enter' || ev.key === ' ') {
-      ev.preventDefault();
-      openMainMenu();
-    }
-  };
+  const header=document.querySelector('header');if(!header)return;
+  header.style.cssText+=';display:flex;align-items:center;justify-content:space-between;gap:12px;';
+  let menu=header.querySelector('#ms-visible-menu');
+  if(!menu){menu=document.createElement('button');menu.id='ms-visible-menu';menu.type='button';header.prepend(menu)}
+  menu.textContent='☰ Menu';menu.setAttribute('aria-label','Abrir menu principal');
+  menu.style.cssText='order:0;flex-shrink:0;background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:10px 12px;font-size:14px;font-weight:700;cursor:pointer';
+  menu.onclick=e=>{e.preventDefault();e.stopPropagation();openMainMenu()};
+  const logo=header.querySelector('#appLogo,.logo,[data-logo]')||header.firstElementChild;
+  if(logo&&logo!==menu){
+    logo.style.cssText+=';order:2;margin-left:auto;display:flex;align-items:center;justify-content:flex-end;';
+    logo.querySelectorAll('b,strong').forEach(el=>{if(/meu sal[aá]rio/i.test(el.textContent))el.style.display='none'});
+    logo.onclick=null;logo.onkeydown=null;logo.removeAttribute('role');logo.removeAttribute('tabindex');logo.removeAttribute('title');
+  }
+  let credit=header.querySelector('.credit');
+  if(!credit){credit=document.createElement('span');credit.className='credit';header.appendChild(credit)}
+  credit.textContent='Powered by Helder';credit.style.cssText='order:3;text-align:right;font-size:11px;color:#e5edf9;white-space:nowrap;';
+  [...header.children].forEach(el=>{if(el!==menu&&el!==logo&&el!==credit&&/meu sal[aá]rio/i.test(el.textContent))el.style.display='none'});
 }
 
 function nightHoursByHalf(y = month.getFullYear(), m = month.getMonth() + 1) {
@@ -2439,8 +2359,10 @@ function renderAiAssistant() {
     navBtn.onclick = () => {
       const dest = navBtn.dataset.aiNav;
       if (['salary', 'calendar', 'simulator', 'bank', 'vacations', 'annual', 'compare', 'settings'].includes(dest)) {
+        tab = dest;
         aiChatOpen = false;
-        navigateTo(dest);
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     };
   });
@@ -2755,7 +2677,7 @@ function applyInterface() {
 function about() {
   const releases = [
     {
-      version: '11.4',
+      version: '11.3.7',
       notes: [
         ['Add', 'Na marcação de Falta com Dia completo no calendário, nova caixa para escolher entre Dia civil (00:00–24:00) e Jornada de trabalho (com cálculo por jornada nos turnos 3.º, 4.º e 5.º).'],
         ['Add', 'Comparação direta de dois meses no chat do Assistente de Cálculos (ex.: "julho vs agosto" ou "diferença do mês passado para este"), médias e picos anuais, consulta de feriados da fábrica no mês e respostas sobre perfil ativo e regras da aplicação.'],
@@ -2823,7 +2745,7 @@ function about() {
     }
   ];
   const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
-  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.4 · Horizon 🌅</b><p class="muted">Versão 11.4.0</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.4</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release 11.3.7 · Horizon 🌅</b><p class="muted">Versão 11.3.7</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · 11.3.7</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div><button data-tab="home" class="primary" type="button">Voltar à página inicial</button>`;
 }
 
 function bindBankEvents() {
@@ -2870,8 +2792,7 @@ function render() {
       annual,
       feedback: feedbackView,
       settings,
-      about,
-      share: shareView
+      about
     };
     const viewFn = views[tab] || home;
     v.innerHTML = viewFn();
@@ -2882,13 +2803,17 @@ function render() {
     });
     v.querySelectorAll('[data-tab]').forEach(b => {
       b.onclick = () => {
-        navigateTo(b.dataset.tab);
+        tab = b.dataset.tab;
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       };
       if (b.hasAttribute('tabindex')) {
         b.onkeydown = ev => {
           if (ev.key === 'Enter' || ev.key === ' ') {
             ev.preventDefault();
-            navigateTo(b.dataset.tab);
+            tab = b.dataset.tab;
+            render();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
           }
         };
       }
@@ -2904,11 +2829,6 @@ function render() {
       }
     });
 
-      if (tab === 'share') {
-        const n=$('#shareNative'),c=$('#shareCopy'),i=$('#shareInstagram'),m=v.querySelector('[data-share-messenger]');
-        if(n)n.onclick=nativeShare;if(c)c.onclick=copyShareLink;if(i)i.onclick=nativeShare;
-        if(m)m.onclick=event=>{event.preventDefault();nativeShare()};
-      }
     if (tab === 'compare') {
       const selA = $('#compareShiftA');
       const selB = $('#compareShiftB');
@@ -2959,7 +2879,7 @@ function render() {
                 method: 'POST',
                 mode: 'no-cors',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ ...entry, appVersion: '11.4.0' })
+                body: JSON.stringify({ ...entry, appVersion: '11.3.7' })
               });
               entry.sentRemote = true;
             } catch {}
