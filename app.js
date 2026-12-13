@@ -1256,7 +1256,8 @@ function openMainMenu() {
 function bindHeaderLogoMenu() {
   const h = document.querySelector('header');
   if (!h) return;
-  h.style.cssText += ';display:flex;align-items:center;justify-content:space-between;gap:10px';
+  h.style.cssText += ';display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px';
+
   let menu = h.querySelector('#ms-visible-menu');
   if (!menu) {
     menu = document.createElement('button');
@@ -1266,9 +1267,19 @@ function bindHeaderLogoMenu() {
   }
   menu.textContent = '☰ Menu';
   menu.setAttribute('aria-label', 'Abrir menu principal');
-  menu.style.cssText = 'order:0;flex-shrink:0;padding:10px 14px;border:1px solid #ffffff55;border-radius:11px;background:#ffffff22;color:white;font-size:15px;font-weight:700';
+  menu.style.cssText = 'grid-column:1;justify-self:start;flex-shrink:0;padding:10px 14px;border:1px solid #ffffff55;border-radius:11px;background:#ffffff22;color:white;font-size:15px;font-weight:700;cursor:pointer';
   menu.onclick = openMainMenu;
-  for (const el of [...h.children]) if (el !== menu) el.style.display = 'none';
+
+  let logoWrap = h.querySelector('#ms-header-logo');
+  if (!logoWrap) {
+    logoWrap = document.createElement('div');
+    logoWrap.id = 'ms-header-logo';
+    h.appendChild(logoWrap);
+  }
+  logoWrap.style.cssText = 'grid-column:2;justify-self:center;display:flex;align-items:center;justify-content:center;cursor:pointer';
+  logoWrap.innerHTML = appLogoMarkup(30);
+  logoWrap.onclick = openMainMenu;
+
   let credit = h.querySelector('#ms-header-credit');
   if (!credit) {
     credit = document.createElement('span');
@@ -1276,7 +1287,11 @@ function bindHeaderLogoMenu() {
     h.appendChild(credit);
   }
   credit.textContent = 'Powered by Helder';
-  credit.style.cssText = 'display:block;order:2;margin-left:auto;text-align:right;color:white;font-size:12px;font-weight:600';
+  credit.style.cssText = 'grid-column:3;justify-self:end;display:block;text-align:right;color:white;font-size:12px;font-weight:600';
+
+  for (const el of [...h.children]) {
+    if (el !== menu && el !== logoWrap && el !== credit) el.style.display = 'none';
+  }
 }
 
 function nightHoursByHalf(y = month.getFullYear(), m = month.getMonth() + 1) {
