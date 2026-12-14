@@ -7,7 +7,7 @@ const escapeHtml = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<',
 // URL da Aplicação Web (Web App) do Google Apps Script ligado ao teu Google Sheets.
 const FEEDBACK_ENDPOINT = 'https://script.google.com/macros/s/AKfycbztO71UD4M4ZaJQVVjgeghpePB4st7YhgPQFNW8xILJR9X2Yb8kC_CZZGgXMDvpKKBHMA/exec';
 
-const APP_VERSION = '11.4.0';
+const APP_VERSION = '11.3.9';
 
 const SHIFT_OPTIONS = [
   { value: '0', label: 'Turno Normal' },
@@ -697,15 +697,22 @@ function supplement(d, e, rate) {
 }
 
 function irsFor(gross) {
-  const s = state.settings, table = rules?.tax?.[+s.marital === 1 ? 1 : 0];
-  if (!Array.isArray(table) || !table.length) return 0;
-  let bracket = table[0];
-  for (const r of table) if (gross >= r[0]) bracket = r;
-  let tr = bracket[2] || 0;
-  if (+s.depend >= 3 && tr > 0) tr -= 0.01;
-  const deduction = bracket[3] === 1 ? (bracket[4] || 0) * ((bracket[5] || 0) - gross) : (bracket[5] || 0);
-  const dep = bracket[+s.marital === 1 ? 6 : +s.marital === 2 ? 7 : 6] || 0;
-  return Math.round(Math.max(0, gross * tr - deduction - num(s.depend) * dep) * 100) / 100;
+  const s=state.settings;
+  const singleWithDependents=rules?.tax?.[0];
+  const marriedSingleEarner=rules?.tax?.[1];
+  if(!Array.isArray(singleWithDependents)||!Array.isArray(marriedSingleEarner))return 0;
+  const marriedOne=+s.marital===1;
+  const dependents=Math.max(0,Math.floor(num(s.depend)));
+  // Fonte: Categoria A, Tabelas I, II e III, Continente 2026.
+  // A tabela II usa os mesmos escalões da I; difere na dedução por dependente.
+  const table=marriedOne?marriedSingleEarner:singleWithDependents;
+  let row=table[0];
+  for(const r of table)if(gross>=r[0])row=r;
+  let rate=Number(row[2])||0;
+  if(dependents>=3&&rate>0)rate=Math.max(0,rate-0.01);
+  const deduction=row[3]===1?(Number(row[4])||0)*((Number(row[5])||0)-gross):(Number(row[5])||0);
+  const perDependent=marriedOne?42.86:dependents>0&&+s.marital===0?34.29:21.43;
+  return Math.round(Math.max(0,gross*rate-deduction-dependents*perDependent)*100)/100;
 }
 
 function effectiveTaxRateFor(gross) {
@@ -1014,17 +1021,24 @@ const row = (a, b) => `<div class="row"><span>${a}</span><strong>${b}</strong></
 const monthBar = () => `<div class="month"><button data-move="-1">‹</button><b>${month.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })}</b><button data-move="1">›</button></div>`;
 
 // Obtém o logótipo real utilizado pela aplicação no DOM (ou recurso local logo.png/logo.svg), com fallback seguro.
-let cachedLogoMarkup = null;
-function appLogoMarkup(sizePx=24,extraStyle='') {
-  if(!cachedLogoMarkup){
-    const original=document.querySelector('header img:not(#ms-header-logo img), header svg:not(#ms-header-logo svg)');
-    if(original?.tagName?.toLowerCase()==='img'&&original.getAttribute('src'))cachedLogoMarkup={type:'img',src:original.getAttribute('src')};
-    else if(original?.tagName?.toLowerCase()==='svg')cachedLogoMarkup={type:'svg',markup:original.outerHTML};
-    else cachedLogoMarkup={type:'img',src:'logo.png'};
+function appLogoMarkup(sizePx = 24, extraStyle = '') {
+  const header = document.querySelector('header');
+  const existingImg = header?.querySelector('img') || document.querySelector('#appLogo img, .logo img, [data-logo] img');
+  if (existingImg && existingImg.getAttribute('src')) {
+    return `<img src="${escapeHtml(existingImg.getAttribute('src'))}" alt="Logótipo Meu Salário" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;border-radius:6px;flex-shrink:0;${extraStyle}">`;
   }
-  if(cachedLogoMarkup.type==='svg')return `<span style="display:inline-flex;width:${sizePx}px;height:${sizePx}px;${extraStyle}">${cachedLogoMarkup.markup}</span>`;
-  return `<img src="${escapeHtml(cachedLogoMarkup.src)}" alt="Logótipo Meu Salário" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;border-radius:6px;${extraStyle}" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('span'),{textContent:'💶',style:'font-size:${sizePx}px'}))">`;
+  const existingSvg = header?.querySelector('svg') || document.querySelector('#appLogo svg, .logo svg, [data-logo] svg');
+  if (existingSvg) {
+    const clone = existingSvg.cloneNode(true);
+    clone.setAttribute('width', String(sizePx));
+    clone.setAttribute('height', String(sizePx));
+    clone.style.cssText = `width:${sizePx}px;height:${sizePx}px;flex-shrink:0;${extraStyle}`;
+    return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${sizePx}px;height:${sizePx}px;flex-shrink:0">${clone.outerHTML}</span>`;
+  }
+  return `<img src="logo.png" alt="Logótipo Meu Salário" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('span'),{textContent:'💶',style:'font-size:${sizePx}px;line-height:1'}))" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;border-radius:6px;flex-shrink:0;${extraStyle}">`;
 }
+
+// Mini popup temporário na parte inferior com o logótipo da app e aviso "Link copiado".
 function showLinkCopiedToast() {
   if (!document.getElementById('ms-copy-toast-style')) {
     const st = document.createElement('style');
@@ -1145,6 +1159,10 @@ async function shareNative() {
   }
 }
 
+function installView(){
+ const standalone=window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true;
+ return `<h1>Instalar aplicação</h1><div class="card"><h2>📲 Meu Salário no telemóvel</h2>${standalone?'<p>A aplicação já está instalada neste dispositivo.</p>':`<p>Instala a aplicação para aceder diretamente pelo ecrã principal.</p><button type="button" id="installPageButton" class="primary">Instalar aplicação</button><h3>iPhone / iPad</h3><p>No Safari, toca em Partilhar e escolhe <b>Adicionar ao ecrã principal</b>.</p><h3>Android</h3><p>No Chrome, abre o menu ⋮ e escolhe <b>Instalar aplicação</b> ou <b>Adicionar ao ecrã principal</b>.</p>`}</div>`;
+}
 function shareView() {
   const message = encodeURIComponent('Experimenta o Meu Salário: ' + APP_LINK);
   const tile = (icon, title, subtitle, id, href) => href
@@ -1159,7 +1177,8 @@ function shareView() {
 }
 
 let installEvent = null, installAsked = false;
-window.addEventListener('beforeinstallprompt', e => {
+let installPromptEvent=null;
+window.addEventListener('beforeinstallprompt', e => {installPromptEvent=e;
   e.preventDefault();
   installEvent = e;
   if (installAsked || window.matchMedia?.('(display-mode: standalone)').matches) return;
@@ -1204,7 +1223,7 @@ function openMainMenu() {
     ['feedback', '💡', 'Sugestões para a app'],
     ['settings', '⚙️', 'Definições'],
     ['about', 'ℹ️', 'Acerca da aplicação'],
-    ['share', '📤', 'Partilhar aplicação']
+    ['share', '📤', 'Partilhar aplicação'], ['install', '📲', 'Instalar aplicação']
   ];
 
   const overlay = document.createElement('div');
@@ -2731,20 +2750,6 @@ function showDay(k) {
 }
 
 // Impacto líquido do suplementar: bruto extra - 11% Segurança Social - % efetiva de descontos de IRS no mês simulado.
-function marginalIrsForExtra(d,grossExtra){
-  if(!(grossExtra>0))return 0;
-  const original=state.settings;
-  const p=profileAt(d);
-  try{
-    state.settings={...original,...p};
-    const current=calc(d.getFullYear(),d.getMonth()+1);
-    const taxable=Math.max(0,current.gross-current.subsidy-current.mealExemptPay);
-    // Incremental withholding, not a constant effective percentage.
-    const before=taxAfterYouth(irsFor(taxable),taxable);
-    const after=taxAfterYouth(irsFor(taxable+grossExtra),taxable+grossExtra);
-    return Math.round(Math.max(0,after-before)*100)/100;
-  }finally{state.settings=original}
-}
 function simulateExtra() {
   const day = $('#simDate').value, start = $('#simStart').value, duration = num($('#simDuration').value);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(hval(start)) || duration <= 0 || duration > 24) {
@@ -2753,19 +2758,18 @@ function simulateExtra() {
   }
   const d = new Date(day + 'T12:00:00');
   if (Number.isNaN(d.getTime())) return;
-  const profile = profileAt(d), s = {...state.settings,...profile}, div = shiftDivisor(s.shift);
+  const s = state.settings, div = shiftDivisor(s.shift);
   const rate = (num(s.base) + num(s.seniority) * 42.81) * 12 / (div * 52);
   const payment = $('#simPayment').value;
   const result = supplement(d, { status: 'Trabalho suplementar', extraStart: start, duration: String(duration), breakPunch: $('#simPause').checked, payment }, rate);
   const grossDelta = result.pay;
   const monthSummary = calc(d.getFullYear(), d.getMonth() + 1);
   const taxableMonthBase = Math.max(0, monthSummary.gross - monthSummary.subsidy - monthSummary.mealExemptPay);
-  const baseIrs = monthSummary.irs;
-    const monthIrsRate = taxableMonthBase>0 ? baseIrs/taxableMonthBase : 0;
+  const monthIrsRate = effectiveTaxRateFor(taxableMonthBase);
   const ssDelta = grossDelta > 0 ? Math.round(grossDelta * 0.11 * 100) / 100 : 0;
-  const irsDelta = grossDelta > 0 ? marginalIrsForExtra(d,grossDelta) : 0;
+  const irsDelta = grossDelta > 0 ? Math.round(grossDelta * monthIrsRate * 100) / 100 : 0;
   const netDelta = Math.max(0, Math.round((grossDelta - ssDelta - irsDelta) * 100) / 100);
-  const irsPctLabel = (grossDelta>0 ? irsDelta/grossDelta*100 : 0).toFixed(1).replace('.', ',') + '%';
+  const irsPctLabel = (monthIrsRate * 100).toFixed(1).replace('.', ',') + '%';
   $('#simResult').innerHTML =
     '<div class="row"><span>Tipo de dia</span><strong>' + (rest(d) ? 'Folga' : 'Trabalho') + '</strong></div>' +
     row('Horas noturnas', result.night.toFixed(2) + ' h') +
@@ -2950,7 +2954,7 @@ function about() {
     }
   ];
   const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
-  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release ${APP_VERSION} · Horizon 🌅</b><p class="muted">Versão ${APP_VERSION}</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder Carvalho')}${row('Idealizado por', 'Pedro Macedo')}${row('Testado por', 'Mario Silva')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}${row('GitHub', '<a href="https://github.com/Gundes" target="_blank" rel="noopener noreferrer">Gundes</a>')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · ${APP_VERSION}</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div>`;
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release ${APP_VERSION} · Horizon 🌅</b><p class="muted">Versão ${APP_VERSION}</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder')}${row('Idealizado por', 'Pedro')}${row('Testado por', 'Mário')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · ${APP_VERSION}</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div>`;
 }
 
 function bindBankEvents() {
@@ -2998,7 +3002,7 @@ function render() {
       feedback: feedbackView,
       settings,
       about,
-      share: shareView
+      share: shareView, install: installView
     };
     const viewFn = views[tab] || home;
     v.innerHTML = viewFn();
@@ -3031,7 +3035,13 @@ function render() {
       }
     });
 
-    if (tab === 'share') {
+    if(tab==='install'){
+ const button=$('#installPageButton');if(button)button.onclick=async()=>{
+  if(installPromptEvent){const e=installPromptEvent;installPromptEvent=null;await e.prompt();}
+  else alert('Usa o menu do navegador para adicionar a aplicação ao ecrã principal.');
+ };
+}
+if (tab === 'share') {
       const a = $('#shareNative'), b = $('#copyLink');
       if (a) a.onclick = shareNative;
       if (b) b.onclick = copyLink;
