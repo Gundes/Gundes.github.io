@@ -537,6 +537,15 @@ function paidAbsenceWindow(d, e) {
   return [Math.max(sh.start, start), Math.min(sh.end, start + duration)];
 }
 
+function isJourneyAbsence(e){return e?.status==='Falta'&&e.absenceScope!=='Horas'&&e.absenceFullMode==='Jornada de trabalho';}
+function jornadaHours(d){
+ const w=weekday(d),shift=+state.settings.shift;
+ if([0,1,2].includes(shift))return w<=5?8:0;
+ if(shift===3)return w<=4?6.5:w===5?9:0;
+ if(shift===4)return w<=3?6.5:w>=6?9:0;
+ if(shift===5)return w===4||w===5?6.5:w>=6?10:0;
+ return 0;
+}
 function absenceHoursOnDate(d) {
   const prev = new Date(d);
   prev.setDate(prev.getDate() - 1);
@@ -544,9 +553,9 @@ function absenceHoursOnDate(d) {
   const eCurr = baseEntry(kCurr), ePrev = baseEntry(kPrev);
   let total = 0;
   if (eCurr.status === 'Falta') {
-    total += absenceOverlapInWindow(d, eCurr, 0, 24);
+    total += isJourneyAbsence(eCurr) ? (shiftJourneyWindow(d)?jornadaHours(d):0) : absenceOverlapInWindow(d,eCurr,0,24);
   }
-  if (ePrev.status === 'Falta') {
+  if (ePrev.status === 'Falta' && !isJourneyAbsence(ePrev)) {
     total += absenceOverlapInWindow(prev, ePrev, 24, 48);
   }
   return Math.round(total * 100) / 100;
@@ -639,7 +648,7 @@ function applyDays(status, keys, details = {}) {
   return { ok: true };
 }
 
-function regular(d, e) {
+function regular(d, e, part="all") {
   const sh = schedule(d);
   if (!sh || rest(d)) return 0;
   const begin = sh.start;
@@ -647,9 +656,14 @@ function regular(d, e) {
   let n = 0;
   for (let t = begin; t < sh.end - 1e-8; t += 0.25) {
     const size = Math.min(0.25, sh.end - t), mid = t + size / 2, actual = new Date(d);
+    if((part==="beforeMidnight"&&mid>=24)||(part==="afterMidnight"&&mid<24))continue;
     if (mid >= 24) actual.setDate(actual.getDate() + 1);
     const actualKey = key(actual), dayStatus = baseEntry(actualKey).status;
-    if (rules?.holidays?.[actualKey] || dayStatus === 'Falta' || !night(mid)) continue;
+    const actualEntry=baseEntry(actualKey);
+    // A falta por jornada pertence apenas à jornada iniciada no dia marcado.
+    // Uma falta por dia civil atua somente nas horas desse dia civil.
+    const civilMissing=actualEntry.status==='Falta'&&!isJourneyAbsence(actualEntry);
+    if (rules?.holidays?.[actualKey] || civilMissing || !night(mid)) continue;
     if (jw && mid >= jw.start && mid < jw.end) continue;
     const paid = paidAbsenceWindow(d, e);
     if (paid && mid >= paid[0] && mid < paid[1]) continue;
@@ -660,7 +674,7 @@ function regular(d, e) {
     const next = new Date(d);
     next.setDate(next.getDate() + 1);
     const pauseStart = Math.max(begin, 24), pauseEnd = Math.min(sh.end, 24.5);
-    if (pauseEnd > pauseStart && !rules?.holidays?.[key(next)] && baseEntry(key(next)).status !== 'Falta') {
+    if (part !== 'beforeMidnight' && pauseEnd > pauseStart && !rules?.holidays?.[key(next)] && !(baseEntry(key(next)).status === 'Falta' && !isJourneyAbsence(baseEntry(key(next))))) {
       const paid = paidAbsenceWindow(d, e);
       let deducted = 0;
       for (let t = pauseStart; t < pauseEnd - 1e-8; t += 0.25) {
@@ -673,6 +687,10 @@ function regular(d, e) {
   return Math.max(0, Math.min(n, sh.night || 0));
 }
 
+function civilNightHours(d){
+ const prev=new Date(d);prev.setDate(prev.getDate()-1);
+ return Math.round((regular(d,baseEntry(key(d)),"beforeMidnight")+regular(prev,baseEntry(key(prev)),"afterMidnight"))*100)/100;
+}
 function supplement(d, e, rate) {
   if (e.status !== 'Trabalho suplementar') return { pay: 0, bank: 0, night: 0 };
   const start = hval(e.extraStart), duration = num(e.duration);
@@ -1477,7 +1495,7 @@ function dailyDetails() {
   const rate = (num(s.base) + num(s.seniority) * 42.81) * 12 / (div * 52), rows = [];
   const d = new Date(y, m - 2, 16), end = new Date(y, m - 1, 15);
   for (; d <= end; d.setDate(d.getDate() + 1)) {
-    const k = key(d), entry = baseEntry(k), nh = regular(d, entry), meal = mealAllowanceOnDate(d, entry);
+    const k = key(d), entry = baseEntry(k), nh = civilNightHours(d), meal = mealAllowanceOnDate(d, entry);
     let extra = 0, extraNight = 0, bank = 0;
     for (const e of supplements(k)) {
       const x = supplement(d, e, rate);
