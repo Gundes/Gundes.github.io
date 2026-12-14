@@ -1103,7 +1103,7 @@ function showLinkCopiedToast() {
 }
 
 // Menu de navegação aberto ao clicar no logótipo em cima à esquerda / centro
-const APP_PAGES = new Set(['raise', 'home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share']);
+const APP_PAGES = new Set(['raise','home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share']);
 function goPage(next) {
   if (!APP_PAGES.has(next)) return;
   if (tab !== next) {
@@ -1218,8 +1218,7 @@ function openMainMenu() {
     ['compare', '⚖️', 'Comparar turnos'],
     ['bank', '🏦', 'Banco de horas'],
     ['vacations', '🏖️', 'Férias'],
-    ['simulator', '⏱️', 'Simulador de suplementar'],
-    ['raise', '💶', 'Simulador de aumento salarial'],
+    ['simulator', '⏱️', 'Simulador de suplementar'], ['raise','💶','Simulador de aumento salarial'],
     ['annual', '📊', 'Rendimento anual'],
     ['feedback', '💡', 'Sugestões para a app'],
     ['settings', '⚙️', 'Definições'],
@@ -2217,15 +2216,15 @@ function answerCalculationQuestion(question) {
   ) {
     aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Julho vs agosto', 'Feriados do mês'];
     if (q.includes('helder') && !q.includes('pedro') && !q.includes('mario')) {
-      return `<b>Hélder</b> é o criador e programador responsável pelo desenvolvimento do <b>Meu Salário</b> (GitHub: <b>Gundes</b>).`;
+      return `<b>Hélder Carvalho</b> é o criador e programador responsável pelo desenvolvimento do <b>Meu Salário</b> (GitHub: <b>Gundes</b>).`;
     }
     if (q.includes('pedro') && !q.includes('helder') && !q.includes('mario')) {
-      return `<b>Pedro</b> é o idealizador do <b>Meu Salário</b>, tendo concebido a ideia original da aplicação.`;
+      return `<b>Pedro Macedo</b> é o idealizador do <b>Meu Salário</b>, tendo concebido a ideia original da aplicação.`;
     }
     if (q.includes('mario') && !q.includes('helder') && !q.includes('pedro')) {
-      return `<b>Mário</b> é o responsável pelos testes e validação prática do <b>Meu Salário</b>.`;
+      return `<b>Mário Silva</b> é o responsável pelos testes e validação prática do <b>Meu Salário</b>.`;
     }
-    return `A aplicação <b>Meu Salário</b> foi criada e desenvolvida por <b>Hélder</b> (GitHub: <b>Gundes</b>), idealizada por <b>Pedro</b> e testada por <b>Mário</b>.`;
+    return `A aplicação <b>Meu Salário</b> foi criada e desenvolvida por <b>Hélder Carvalho</b> (GitHub: <b>Gundes</b>), idealizada por <b>Pedro Macedo</b> e testada por <b>Mário Silva</b>.`;
   }
 
   if (q.includes('rendimento anual') || /\banual\b/.test(q) || /\btotal do ano\b/.test(q) || /\bganhei este ano\b/.test(q) || /\bganhei em \d{4}\b/.test(q)) {
@@ -2880,7 +2879,7 @@ function about() {
     {
       version: APP_VERSION,
       notes: [
-        ['Add', 'Simulador de aumento salarial em percentagem ou euros, com comparação de bruto, IRS, Segurança Social e líquido, sem guardar alterações.'],
+        ['Add', 'Simulador de aumento salarial com resultado estimado e diferença líquida.'],
           ['Add', 'Atalho na página inicial ("Clique aqui para alterar o seu base!") quando o salário base é igual a 1000 €, direcionando para as Definições.'],
         ['Add', 'Mini-popup temporário na parte inferior ao copiar o link com o logótipo da aplicação e indicação "Link copiado".'],
         ['Improve', 'Na interface Dark Premium, cor do texto ajustada para a cor do fundo nos botões de repor aplicação/mês, eliminar no histórico salarial e editar/eliminar nos registos diários.'],
@@ -2986,24 +2985,18 @@ function bindBankEvents() {
 
 function salaryRaiseView(){
  const p=profileForCalendarMonth(mk(month.getFullYear(),month.getMonth()+1));
- return `${monthBar()}<h1>Simulador de aumento salarial</h1><div class="card"><p>Simula um aumento sem alterar os teus dados.</p>${row('Salário base atual',eur(num(p.base)))}<label>Tipo de aumento</label><select id="raiseType"><option value="percent">Percentagem (%)</option><option value="euros">Valor em euros (€)</option></select><label>Valor</label><input id="raiseValue" inputmode="decimal" value="5"><button id="raiseCalculate" type="button" class="primary">Calcular</button><div id="raiseResult" aria-live="polite"></div></div>`;
+ return `${monthBar()}<h1>Simulador de aumento salarial</h1><div class="card"><label>Tipo de aumento</label><select id="raiseType"><option value="percent">Percentagem (%)</option><option value="euros">Valor em euros (€)</option></select><label>Valor</label><input id="raiseValue" inputmode="decimal" value="5"><button id="raiseCalculate" type="button" class="primary">Calcular</button><div id="raiseResult" aria-live="polite"></div></div>`;
 }
 function calculateRaise(){
- const raw=$('#raiseValue').value.trim().replace(',','.');
- const value=Number(raw),type=$('#raiseType').value;
+ const raw=$('#raiseValue').value.trim().replace(',','.');const value=Number(raw),type=$('#raiseType').value;
  if(!raw||!Number.isFinite(value)||value<0||value>100000)return alert('Indica um aumento válido.');
- const y=month.getFullYear(),m=month.getMonth()+1,ym=mk(y,m);
- const profile=profileForCalendarMonth(ym),base=num(profile.base),newBase=type==='percent'?base*(1+value/100):base+value;
+ const y=month.getFullYear(),m=month.getMonth()+1,ym=mk(y,m),base=num(profileForCalendarMonth(ym).base);
+ const newBase=type==='percent'?base*(1+value/100):base+value;
  if(!(newBase>0)||newBase>1000000)return alert('Valor fora dos limites.');
- const before=calc(y,m),original=state.settings,oldHistory=state.previousSalaries;
- let after;
- try{
-  state.settings={...original,base:String(newBase)};
-  state.previousSalaries=oldHistory.map(item=>({...item,months:item.months.filter(x=>x!==ym)}));
-  // O histórico anterior ao mês simulado mantém-se intacto.
-  after=calc(y,m);
- }finally{state.settings=original;state.previousSalaries=oldHistory;}
- $('#raiseResult').innerHTML='<h3>Resultado estimado</h3>'+row('Base atual',eur(base))+row('Nova base',eur(newBase))+row('Bruto atual',eur(before.gross))+row('Novo bruto',eur(after.gross))+row('IRS atual',eur(before.irs))+row('Novo IRS',eur(after.irs))+row('SS atual',eur(before.ss))+row('Nova SS',eur(after.ss))+row('Líquido atual',eur(before.net))+row('Novo líquido',eur(after.net))+row('Diferença líquida',fmtSignedEur(after.net-before.net))+'<p class="muted">Simulação do mês selecionado, sem guardar alterações. A projeção fiscal depende do rules.json.</p>';
+ const before=calc(y,m),original=state.settings,history=state.previousSalaries;let after;
+ try{state.settings={...original,base:String(newBase)};state.previousSalaries=history.map(x=>({...x,months:x.months.filter(v=>v!==ym)}));after=calc(y,m)}
+ finally{state.settings=original;state.previousSalaries=history}
+ $('#raiseResult').innerHTML='<div class="card" style="margin-top:16px;border:1px solid var(--line);background:var(--card)"><h2>Resultado estimado</h2>'+row('Novo salário base',eur(newBase))+row('Novo salário bruto',eur(after.gross))+row('Novo IRS',eur(after.irs))+row('Nova Segurança Social',eur(after.ss))+row('Novo salário líquido',eur(after.net))+'<div style="margin-top:12px;padding:13px;border-radius:12px;background:var(--bg);font-size:17px">'+row('Diferença líquida',fmtSignedEur(after.net-before.net))+'</div></div>';
 }
 function render() {
   try {
@@ -3025,7 +3018,7 @@ function render() {
       feedback: feedbackView,
       settings,
       about,
-      share: shareView, install: installView, raise: salaryRaiseView
+      share: shareView, install: installView, raise:salaryRaiseView
     };
     const viewFn = views[tab] || home;
     v.innerHTML = viewFn();
@@ -3078,7 +3071,7 @@ if (tab === 'share') {
       if (btnDetails) btnDetails.onclick = () => { compareDetailsOpen = !compareDetailsOpen; render(); };
     }
 
-    if (tab === 'raise') {const button=$('#raiseCalculate');if(button)button.onclick=calculateRaise;}
+    if(tab==='raise'){const b=$('#raiseCalculate');if(b)b.onclick=calculateRaise;}
       if (tab === 'simulator') {
       const sim = $('#simulate');
       if (sim) sim.onclick = simulateExtra;
