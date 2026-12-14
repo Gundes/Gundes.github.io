@@ -2234,15 +2234,15 @@ function answerCalculationQuestion(question) {
   ) {
     aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Julho vs agosto', 'Feriados do mês'];
     if (q.includes('helder') && !q.includes('pedro') && !q.includes('mario')) {
-      return `<b>Hélder Carvalho</b> é o criador e programador responsável pelo desenvolvimento do <b>Meu Salário</b> (GitHub: <b>Gundes</b>).`;
+      return `<b>Hélder</b> é o criador e programador responsável pelo desenvolvimento do <b>Meu Salário</b> (GitHub: <b>Gundes</b>).`;
     }
     if (q.includes('pedro') && !q.includes('helder') && !q.includes('mario')) {
-      return `<b>Pedro Macedo</b> é o idealizador do <b>Meu Salário</b>, tendo concebido a ideia original da aplicação.`;
+      return `<b>Pedro</b> é o idealizador do <b>Meu Salário</b>, tendo concebido a ideia original da aplicação.`;
     }
     if (q.includes('mario') && !q.includes('helder') && !q.includes('pedro')) {
-      return `<b>Mário Silva</b> é o responsável pelos testes e validação prática do <b>Meu Salário</b>.`;
+      return `<b>Mário</b> é o responsável pelos testes e validação prática do <b>Meu Salário</b>.`;
     }
-    return `A aplicação <b>Meu Salário</b> foi criada e desenvolvida por <b>Hélder Carvalho</b> (GitHub: <b>Gundes</b>), idealizada por <b>Pedro Macedo</b> e testada por <b>Mário Silva</b>.`;
+    return `A aplicação <b>Meu Salário</b> foi criada e desenvolvida por <b>Hélder</b> (GitHub: <b>Gundes</b>), idealizada por <b>Pedro</b> e testada por <b>Mário</b>.`;
   }
 
   if (q.includes('rendimento anual') || /\banual\b/.test(q) || /\btotal do ano\b/.test(q) || /\bganhei este ano\b/.test(q) || /\bganhei em \d{4}\b/.test(q)) {
