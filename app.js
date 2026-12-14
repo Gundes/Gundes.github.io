@@ -7,7 +7,7 @@ const escapeHtml = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<',
 // URL da Aplicação Web (Web App) do Google Apps Script ligado ao teu Google Sheets.
 const FEEDBACK_ENDPOINT = 'https://script.google.com/macros/s/AKfycbztO71UD4M4ZaJQVVjgeghpePB4st7YhgPQFNW8xILJR9X2Yb8kC_CZZGgXMDvpKKBHMA/exec';
 
-const APP_VERSION = '11.3.9';
+const APP_VERSION = '11.5.0';
 
 const SHIFT_OPTIONS = [
   { value: '0', label: 'Turno Normal' },
@@ -66,6 +66,8 @@ state.bankUsage = Array.isArray(state.bankUsage) ? state.bankUsage : [];
 state.bankManual = Array.isArray(state.bankManual) ? state.bankManual : [];
 state.vacationAllowance = (state.vacationAllowance && typeof state.vacationAllowance === 'object') ? state.vacationAllowance : {};
 state.appFeedback = Array.isArray(state.appFeedback) ? state.appFeedback : [];
+state.temporaryShifts = (state.temporaryShifts && typeof state.temporaryShifts === 'object' && !Array.isArray(state.temporaryShifts)) ? state.temporaryShifts : {};
+let tempSelectedDays = new Set();
 
 let calendarAnnual = false, multiSelect = false, selectedDays = new Set();
 let prevExtraOpen = false;
@@ -377,8 +379,10 @@ const key = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const mk = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
 const weekday = d => (d.getDay() + 6) % 7 + 1;
 
+let ignoreTemporaryShift=false;
+function effectiveShift(d){const override=ignoreTemporaryShift?null:state.temporaryShifts[key(d)];return override!==undefined&&override!==null&&VALID_SHIFTS.includes(+override)?+override:+state.settings.shift;}
 function rest(d) {
-  const s = +state.settings.shift, w = weekday(d);
+  const s = effectiveShift(d), w = weekday(d);
   if (s === 0 || s === 3) return w === 6 || w === 7; // Turno Normal e 3° Turno: folga sábado e domingo
   return s === 5 ? (w === 2 || w === 3) : s === 4 ? (w === 4 || w === 5) : (w === 6 || w === 7);
 }
@@ -408,7 +412,7 @@ function factoryHolidays(source) {
 }
 
 function schedule(d) {
-  const s = +state.settings.shift, w = weekday(d);
+  const s = effectiveShift(d), w = weekday(d);
   if (s === 0) {
     if (w >= 1 && w <= 5) {
       return { shift: 0, weekday: w, start: 8, end: 17.5, breakHours: 1.5, night: 0 };
@@ -428,7 +432,7 @@ function schedule(d) {
 }
 
 function shiftJourneyWindow(d) {
-  const s = +state.settings.shift, w = weekday(d);
+  const s = effectiveShift(d), w = weekday(d);
   if (rules?.holidays?.[key(d)]) return null;
   const sh = schedule(d);
   if (s === 5) {
@@ -849,7 +853,8 @@ function monthOptionList() {
 }
 
 function baseMonth(y, m, forcedShift = null) {
-  const original = state.settings;
+  const original = state.settings, originalIgnore = ignoreTemporaryShift;
+    if(forcedShift !== null)ignoreTemporaryShift=true;
   try {
     const calMonthKey = `${y}-${String(m).padStart(2, '0')}`;
     const monthly = {
@@ -871,7 +876,7 @@ function baseMonth(y, m, forcedShift = null) {
         ...(forcedShift !== null && VALID_SHIFTS.includes(+forcedShift) ? { shift: String(+forcedShift) } : {})
       };
       state.settings = { ...original, ...p };
-      const div = shiftDivisor(p.shift);
+      const div = shiftDivisor(forcedShift!==null?p.shift:effectiveShift(d));
       const rate = (num(p.base) + num(p.seniority) * 42.81) * 12 / (div * 52);
       const k = key(d), e = baseEntry(k), sh = schedule(d), nh = regular(d, e);
       const dayNightPay = nh * rate * 0.5;
@@ -948,7 +953,7 @@ function baseMonth(y, m, forcedShift = null) {
       gross
     };
   } finally {
-    state.settings = original;
+    state.settings = original;ignoreTemporaryShift=originalIgnore;
   }
 }
 
@@ -1103,7 +1108,7 @@ function showLinkCopiedToast() {
 }
 
 // Menu de navegação aberto ao clicar no logótipo em cima à esquerda / centro
-const APP_PAGES = new Set(['home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share']);
+const APP_PAGES = new Set(['monthlyCompare','raise','hours','tempShifts','search','home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share']);
 function goPage(next) {
   if (!APP_PAGES.has(next)) return;
   if (tab !== next) {
@@ -1223,7 +1228,7 @@ function openMainMenu() {
     ['feedback', '💡', 'Sugestões para a app'],
     ['settings', '⚙️', 'Definições'],
     ['about', 'ℹ️', 'Acerca da aplicação'],
-    ['share', '📤', 'Partilhar aplicação'], ['install', '📲', 'Instalar aplicação']
+    ['monthlyCompare','📊','Comparação mensal'],['raise','💶','Simular aumento'],['hours','⏱️','Resumo anual de horas'],['tempShifts','🔄','Turnos temporários'],['search','🔎','Pesquisar'],['share', '📤', 'Partilhar aplicação'], ['install', '📲', 'Instalar aplicação']
   ];
 
   const overlay = document.createElement('div');
@@ -2879,7 +2884,9 @@ function about() {
     {
       version: APP_VERSION,
       notes: [
-        ['Add', 'Atalho na página inicial ("Clique aqui para alterar o seu base!") quando o salário base é igual a 1000 €, direcionando para as Definições.'],
+        ['Add', 'Comparação mensal inteligente, simulador de aumento, resumo anual de horas, turnos temporários e pesquisa global.'],
+          ['Improve', 'Turnos temporários guardados por data e incluídos no backup, sem alterar o turno principal.'],
+          ['Add', 'Atalho na página inicial ("Clique aqui para alterar o seu base!") quando o salário base é igual a 1000 €, direcionando para as Definições.'],
         ['Add', 'Mini-popup temporário na parte inferior ao copiar o link com o logótipo da aplicação e indicação "Link copiado".'],
         ['Improve', 'Na interface Dark Premium, cor do texto ajustada para a cor do fundo nos botões de repor aplicação/mês, eliminar no histórico salarial e editar/eliminar nos registos diários.'],
         ['Improve', 'Removidos os atalhos de Messenger e Instagram do ecrã de partilha da aplicação e ajustados botões e aparências.']
@@ -2982,6 +2989,67 @@ function bindBankEvents() {
   });
 }
 
+
+function monthComparisonView(){
+ const y=month.getFullYear(),m=month.getMonth()+1,prev=new Date(y,m-2,1);
+ const a=calc(prev.getFullYear(),prev.getMonth()+1),b=calc(y,m);
+ const fields=[['Líquido',a.net,b.net],['Bruto',a.gross,b.gross],['Horas noturnas',a.regularHours,b.regularHours,' h'],['Valor noturnas',a.nightPay,b.nightPay],['Suplementar',a.extra,b.extra],['Faltas',a.absence,b.absence],['IRS',a.irs,b.irs],['Segurança Social',a.ss,b.ss],['Subsídios',a.subsidy,b.subsidy]];
+ const labels=fields.filter(x=>Math.abs(x[2]-x[1])>.009).sort((a,b)=>Math.abs(b[2]-b[1])-Math.abs(a[2]-a[1]));
+ return `${monthBar()}<h1>Comparação mensal inteligente</h1><div class="card"><h2>${prev.toLocaleDateString('pt-PT',{month:'long'})} vs ${month.toLocaleDateString('pt-PT',{month:'long'})}</h2>${row('Diferença líquida',fmtSignedEur(b.net-a.net))}${row('Mês anterior',eur(a.net))}${row('Mês atual',eur(b.net))}</div><div class="card"><h2>O que mudou?</h2>${fields.map(([label,oldVal,newVal,suffix])=>row(label,(suffix?`${oldVal.toFixed(2)} → ${newVal.toFixed(2)}${suffix}`:`${eur(oldVal)} → ${eur(newVal)}`)+' · '+(suffix?`${(newVal-oldVal).toFixed(2)}${suffix}`:fmtSignedEur(newVal-oldVal)))).join('')}</div><div class="card"><h2>Principais diferenças</h2>${labels.slice(0,4).map(x=>row(x[0],x[3]?`${(x[2]-x[1]).toFixed(2)} h`:fmtSignedEur(x[2]-x[1]))).join('')||'<p>Sem diferenças relevantes.</p>'}<p class="muted">Comparação estimada. Os valores dependem das ocorrências e das regras fiscais carregadas.</p></div>`;
+}
+function salaryRaiseView(){
+ return `${monthBar()}<h1>Simulador de aumento salarial</h1><div class="card"><p>Simula sem alterar o salário guardado.</p><label>Tipo de aumento</label><select id="raiseType"><option value="percent">Percentagem (%)</option><option value="euros">Valor em euros (€)</option></select><label>Valor do aumento</label><input id="raiseValue" inputmode="decimal" value="5"><button type="button" id="raiseCalculate" class="primary">Calcular</button><div id="raiseResult" aria-live="polite"></div></div>`;
+}
+function calculateRaise(){
+ const type=$('#raiseType').value,value=num($('#raiseValue').value);
+ if(!Number.isFinite(value)||value<0||value>100000)return alert('Indica um aumento válido.');
+ const y=month.getFullYear(),m=month.getMonth()+1,old=calc(y,m),profile=profileForCalendarMonth(mk(y,m)),base=num(profile.base);
+ const increased=type==='percent'?base*(1+value/100):base+value;
+ if(!(increased>0)||increased>1000000)return alert('Valor fora dos limites.');
+ const original=state.settings,history=state.previousSalaries;
+ let revised;
+ try{
+  state.settings={...original,base:String(increased)};
+  // An existing historical salary for this month must be temporarily bypassed.
+  state.previousSalaries=history.filter(x=>!x.months?.includes(mk(y,m)));
+  revised=calc(y,m);
+ }finally{state.settings=original;state.previousSalaries=history;}
+ $('#raiseResult').innerHTML=row('Base atual',eur(base))+row('Nova base',eur(increased))+row('Bruto previsto',eur(revised.gross))+row('Líquido previsto',eur(revised.net))+row('Diferença líquida mensal',fmtSignedEur(revised.net-old.net))+row('Projeção anual (12 meses iguais)',fmtSignedEur((revised.net-old.net)*12))+'<p class="muted">Projeção ilustrativa; não altera os dados. Subsídios e IRS dependem dos meses e regras fiscais.</p>';
+}
+function annualHoursView(){
+ const y=month.getFullYear(),monthly=Array.from({length:12},(_,i)=>calc(y,i+1));
+ const night=monthly.reduce((n,c)=>n+c.regularHours,0),extraNight=monthly.reduce((n,c)=>n+c.extraNight,0);
+ const extras=Object.entries(state.days).filter(([k])=>k.startsWith(y+'-')).flatMap(([k])=>supplements(k).map(e=>({k,e})));
+ const extraHours=extras.reduce((n,{e})=>n+Math.max(0,num(e.duration)-(e.breakPunch?.5:0)),0);
+ const ledger=bankLedger().filter(x=>x.date?.startsWith(y+'-'));
+ const earned=ledger.reduce((n,x)=>n+Math.max(0,x.hours),0),used=ledger.reduce((n,x)=>n+Math.max(0,-x.hours),0);
+ const abs=monthly.reduce((n,c)=>n+c.absenceHours,0),vac=vacationStats(y);
+ return `${monthBar()}<h1>Resumo anual de horas</h1><div class="card">${row('Noturnas regulares',night.toFixed(2)+' h')}${row('Noturnas suplementares',extraNight.toFixed(2)+' h')}${row('Suplementar registado',extraHours.toFixed(2)+' h')}${row('Banco acumulado no ano',earned.toFixed(2)+' h')}${row('Banco utilizado no ano',used.toFixed(2)+' h')}${row('Saldo de movimentos do ano',(earned-used).toFixed(2)+' h')}${row('Faltas',abs.toFixed(2)+' h')}${row('Dias de férias',vac.days+' dias')}</div><p class="muted">Resumo do ano civil; os valores mensais de vencimento são processados de 16 a 15 e podem incluir dias do ano anterior. O banco mostra movimentos registados.</p>`;
+}
+function temporaryShiftsView(){
+ const y=month.getFullYear(),m=month.getMonth(),count=new Date(y,m+1,0).getDate();
+ const opts=SHIFT_OPTIONS.map(o=>`<option value="${o.value}">${o.label}</option>`).join('');
+ return `${monthBar()}<h1>Turnos temporários</h1><div class="card"><p>Seleciona dias consecutivos ou intercalados. O turno principal não é alterado.</p><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">${Array.from({length:count},(_,i)=>{const k=key(new Date(y,m,i+1)),sel=tempSelectedDays.has(k),v=state.temporaryShifts[k];return `<button type="button" data-temp-day="${k}" style="padding:9px 2px;border:2px solid ${sel?'#0d6efd':'transparent'};border-radius:9px;background:${v!==undefined?'#a8ceff':'var(--line,#e3e7eb)'};color:#15304a">${i+1}${v!==undefined?'<small style="display:block">T'+v+'</small>':''}</button>`}).join('')}</div><p>${tempSelectedDays.size} dia(s) selecionado(s)</p><label>Turno a aplicar</label><select id="temporaryShift">${opts}</select><button type="button" id="applyTemporaryShift" class="primary">Aplicar turno</button><button type="button" id="clearTemporaryShift" class="secondary">Remover turno dos dias selecionados</button><button type="button" id="clearTemporarySelection" class="secondary">Limpar seleção</button></div><div class="card"><h2>Turnos temporários registados</h2>${Object.entries(state.temporaryShifts).sort().filter(([k])=>k.startsWith(y+'-')).map(([k,v])=>row(k,shiftLabel(v))).join('')||'<p>Sem alterações neste ano.</p>'}</div>`;
+}
+function globalSearchView(){
+ const pages=[['home','🏠 Início','salário líquido dashboard'],['calendar','📅 Calendário','férias faltas registos'],['salary','💶 Salário','irs descontos vencimento'],['compare','⚖️ Comparar turnos','turno comparação'],['monthlyCompare','📊 Comparação mensal','meses diferenças'],['raise','💶 Aumento salarial','simulador aumento'],['hours','⏱️ Resumo anual de horas','estatísticas horas'],['tempShifts','🔄 Turnos temporários','alterar dias'],['bank','🏦 Banco de horas','fhd saldo'],['vacations','🏖️ Férias','dias férias'],['simulator','⏱️ Trabalho suplementar','horas extra'],['annual','📈 Rendimento anual','bruto líquido'],['settings','⚙️ Definições','base dependentes estado civil'],['install','📲 Instalar','pwa'],['share','📤 Partilhar','link']];
+ return `<h1>Pesquisa global</h1><div class="card"><label>O que procuras?</label><input id="globalSearchInput" placeholder="Ex.: FHD, férias, IRS, aumento..." autocomplete="off"><div id="globalSearchResults" aria-live="polite">${pages.map(([id,label])=>`<button class="secondary" type="button" data-tab="${id}" style="display:block;width:100%;margin:6px 0;text-align:left">${label}</button>`).join('')}</div></div>`;
+}
+const SEARCH_PAGES=[['home','🏠 Início','salário líquido dashboard'],['calendar','📅 Calendário','férias faltas registos'],['salary','💶 Salário','irs descontos vencimento'],['compare','⚖️ Comparar turnos','turno comparação'],['monthlyCompare','📊 Comparação mensal','meses diferenças'],['raise','💶 Aumento salarial','simulador aumento'],['hours','⏱️ Resumo anual de horas','estatísticas horas'],['tempShifts','🔄 Turnos temporários','alterar dias'],['bank','🏦 Banco de horas','fhd saldo'],['vacations','🏖️ Férias','dias férias'],['simulator','⏱️ Trabalho suplementar','horas extra'],['annual','📈 Rendimento anual','bruto líquido'],['settings','⚙️ Definições','base dependentes estado civil'],['install','📲 Instalar','pwa'],['share','📤 Partilhar','link']];
+function bindNewFeatures(v){
+ if(tab==='raise'){$('#raiseCalculate').onclick=calculateRaise;}
+ if(tab==='tempShifts'){
+  v.querySelectorAll('[data-temp-day]').forEach(b=>b.onclick=()=>{const k=b.dataset.tempDay;if(tempSelectedDays.has(k))tempSelectedDays.delete(k);else tempSelectedDays.add(k);render()});
+  $('#applyTemporaryShift').onclick=()=>{if(!tempSelectedDays.size)return alert('Seleciona os dias.');const shift=$('#temporaryShift').value;if(!VALID_SHIFTS.includes(+shift))return;for(const k of tempSelectedDays)state.temporaryShifts[k]=shift;tempSelectedDays.clear();save();render()};
+  $('#clearTemporaryShift').onclick=()=>{if(!tempSelectedDays.size)return alert('Seleciona os dias.');for(const k of tempSelectedDays)delete state.temporaryShifts[k];tempSelectedDays.clear();save();render()};
+  $('#clearTemporarySelection').onclick=()=>{tempSelectedDays.clear();render()};
+ }
+ if(tab==='search'){
+  const inp=$('#globalSearchInput'),results=$('#globalSearchResults');
+  inp.oninput=()=>{const q=inp.value.toLocaleLowerCase('pt-PT').normalize('NFD').replace(/[\u0300-\u036f]/g,'');const found=SEARCH_PAGES.filter(x=>x.slice(1).join(' ').toLocaleLowerCase('pt-PT').normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(q));results.innerHTML=found.map(([id,label])=>`<button class="secondary" type="button" data-search-page="${id}" style="display:block;width:100%;margin:6px 0;text-align:left">${label}</button>`).join('')||'<p>Sem resultados.</p>';results.querySelectorAll('[data-search-page]').forEach(b=>b.onclick=()=>goPage(b.dataset.searchPage));};inp.dispatchEvent(new Event('input'));
+ }
+}
+
 function render() {
   try {
     applyInterface();
@@ -3002,7 +3070,7 @@ function render() {
       feedback: feedbackView,
       settings,
       about,
-      share: shareView, install: installView
+      share: shareView, install: installView, monthlyCompare:monthComparisonView, raise:salaryRaiseView, hours:annualHoursView, tempShifts:temporaryShiftsView, search:globalSearchView
     };
     const viewFn = views[tab] || home;
     v.innerHTML = viewFn();
@@ -3321,6 +3389,7 @@ if (tab === 'share') {
             state.vacationAllowance = d.vacationAllowance || {};
             state.previousSalaries = Array.isArray(d.previousSalaries) ? d.previousSalaries : [];
             state.appFeedback = Array.isArray(d.appFeedback) ? d.appFeedback : [];
+            state.temporaryShifts=(d.temporaryShifts&&typeof d.temporaryShifts==='object'&&!Array.isArray(d.temporaryShifts))?d.temporaryShifts:{};
             normalizePreviousSalaries();
             save();
             render();
@@ -3332,7 +3401,8 @@ if (tab === 'share') {
       }
     }
 
-    renderAiAssistant();
+    bindNewFeatures(v);
+      renderAiAssistant();
   } catch (err) {
     const v = $('#view');
     if (v) v.innerHTML = `<div class="card"><h2>Aviso</h2><p>Ocorreu um erro ao renderizar: ${escapeHtml(err?.message || String(err))}</p><button type="button" class="primary" onclick="location.reload()">Recarregar</button></div>`;
