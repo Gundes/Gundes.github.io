@@ -1194,31 +1194,15 @@ function shareView() {
   </div></div>`;
 }
 
-let installEvent = null, installAsked = false;
-let installPromptEvent=null;
-window.addEventListener('beforeinstallprompt', e => {installPromptEvent=e;
+let deferredInstallPrompt = null;
+
+window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
-  installEvent = e;
-  if (installAsked || window.matchMedia?.('(display-mode: standalone)').matches) return;
-  installAsked = true;
-  setTimeout(() => {
-    if (!installEvent) return;
-    const box = document.createElement('div');
-    box.id = 'ms-install';
-    box.className = 'modal';
-    box.innerHTML = '<div class="sheet"><h2>Instalar Meu Salário?</h2><button id="ms-install-yes" class="primary">Instalar</button><button id="ms-install-no" class="secondary">Agora não</button></div>';
-    document.body.appendChild(box);
-    box.querySelector('#ms-install-no').onclick = () => box.remove();
-    box.querySelector('#ms-install-yes').onclick = async () => {
-      box.remove();
-      const prompt = installEvent;
-      installEvent = null;
-      await prompt?.prompt();
-    };
-  }, 1000);
+  deferredInstallPrompt = e;
 });
+
 window.addEventListener('appinstalled', () => {
-  installEvent = null;
+  deferredInstallPrompt = null;
   document.getElementById('ms-install')?.remove();
 });
 
@@ -3069,11 +3053,20 @@ function render() {
       }
     });
 
-    if(tab==='install'){
- const button=$('#installPageButton');if(button)button.onclick=async()=>{
-  if(installPromptEvent){const e=installPromptEvent;installPromptEvent=null;await e.prompt();}
-  else alert('Usa o menu do navegador para adicionar a aplicação ao ecrã principal.');
- };
+if (tab === 'install') {
+  const button = $('#installPageButton');
+  if (button) {
+    button.onclick = async () => {
+      if (!deferredInstallPrompt) {
+        alert('O teu navegador não abriu o pedido automático. Abre o menu do navegador (⋮ ou Partilhar) e escolhe "Adicionar ao ecrã principal".');
+        return;
+      }
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      await promptEvent.prompt();
+      await promptEvent.userChoice.catch(() => {});
+    };
+  }
 }
 if (tab === 'share') {
       const a = $('#shareNative'), b = $('#copyLink');
