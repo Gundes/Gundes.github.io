@@ -1194,15 +1194,15 @@ function shareView() {
   </div></div>`;
 }
 
-let installEvent = null, installAsked = false;
-let installPromptEvent=null;
-window.addEventListener('beforeinstallprompt', e => {installPromptEvent=e;
+let installPromptEvent = null, installAsked = false;
+
+window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
-  installEvent = e;
+  installPromptEvent = e;
   if (installAsked || window.matchMedia?.('(display-mode: standalone)').matches) return;
   installAsked = true;
   setTimeout(() => {
-    if (!installEvent) return;
+    if (!installPromptEvent) return;
     const box = document.createElement('div');
     box.id = 'ms-install';
     box.className = 'modal';
@@ -1211,14 +1211,17 @@ window.addEventListener('beforeinstallprompt', e => {installPromptEvent=e;
     box.querySelector('#ms-install-no').onclick = () => box.remove();
     box.querySelector('#ms-install-yes').onclick = async () => {
       box.remove();
-      const prompt = installEvent;
-      installEvent = null;
-      await prompt?.prompt();
+      const promptEvent = installPromptEvent;
+      installPromptEvent = null;
+      if (promptEvent) {
+        await promptEvent.prompt();
+      }
     };
   }, 1000);
 });
+
 window.addEventListener('appinstalled', () => {
-  installEvent = null;
+  installPromptEvent = null;
   document.getElementById('ms-install')?.remove();
 });
 
@@ -3073,21 +3076,26 @@ if (tab === 'install') {
   const button = $('#installPageButton');
   if (button) {
     button.onclick = async () => {
-      const e = installPromptEvent || installEvent;
-      if (e) {
+      console.log('clique instalar', installPromptEvent);
+      let msg = $('#installStatusMsg');
+      if (!msg) {
+        msg = document.createElement('p');
+        msg.id = 'installStatusMsg';
+        msg.className = 'muted';
+        msg.style.marginTop = '10px';
+        button.insertAdjacentElement('afterend', msg);
+      }
+
+      if (installPromptEvent) {
+        const e = installPromptEvent;
         installPromptEvent = null;
-        installEvent = null;
         await e.prompt();
         const choice = await e.userChoice;
-        button.insertAdjacentHTML(
-          'afterend',
-          `<p class="muted" style="margin-top:8px">${choice?.outcome === 'accepted' ? 'Instalação iniciada.' : 'Instalação cancelada.'}</p>`
-        );
+        msg.textContent = choice?.outcome === 'accepted'
+          ? 'Instalação iniciada.'
+          : 'Instalação cancelada pelo utilizador.';
       } else {
-        button.insertAdjacentHTML(
-          'afterend',
-          `<p class="muted" style="margin-top:8px">O navegador ainda não disponibilizou o botão automático de instalação. No Chrome/Edge, abre o menu <b>⋮</b> e escolhe <b>Instalar aplicação</b> (ou <b>Adicionar ao ecrã principal</b>). No iPhone/iPad (Safari), toca em <b>Partilhar</b> e depois em <b>Adicionar ao ecrã principal</b>.</p>`
-        );
+        msg.innerHTML = 'O navegador não disponibilizou a instalação automática neste momento. No Chrome/Edge, abre o menu <b>⋮</b> e escolhe <b>Instalar aplicação</b> (ou <b>Adicionar ao ecrã principal</b>). No iPhone/iPad (Safari), toca em <b>Partilhar</b> e escolhe <b>Adicionar ao ecrã principal</b>.';
       }
     };
   }
