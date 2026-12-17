@@ -3069,11 +3069,28 @@ function render() {
       }
     });
 
-    if(tab==='install'){
- const button=$('#installPageButton');if(button)button.onclick=async()=>{
-  if(installPromptEvent){const e=installPromptEvent;installPromptEvent=null;await e.prompt();}
-  else alert('Usa o menu do navegador para adicionar a aplicação ao ecrã principal.');
- };
+if (tab === 'install') {
+  const button = $('#installPageButton');
+  if (button) {
+    button.onclick = async () => {
+      const e = installPromptEvent || installEvent;
+      if (e) {
+        installPromptEvent = null;
+        installEvent = null;
+        await e.prompt();
+        const choice = await e.userChoice;
+        button.insertAdjacentHTML(
+          'afterend',
+          `<p class="muted" style="margin-top:8px">${choice?.outcome === 'accepted' ? 'Instalação iniciada.' : 'Instalação cancelada.'}</p>`
+        );
+      } else {
+        button.insertAdjacentHTML(
+          'afterend',
+          `<p class="muted" style="margin-top:8px">O navegador ainda não disponibilizou o botão automático de instalação. No Chrome/Edge, abre o menu <b>⋮</b> e escolhe <b>Instalar aplicação</b> (ou <b>Adicionar ao ecrã principal</b>). No iPhone/iPad (Safari), toca em <b>Partilhar</b> e depois em <b>Adicionar ao ecrã principal</b>.</p>`
+        );
+      }
+    };
+  }
 }
 if (tab === 'share') {
       const a = $('#shareNative'), b = $('#copyLink');
