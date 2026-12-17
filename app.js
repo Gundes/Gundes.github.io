@@ -1121,7 +1121,7 @@ function showLinkCopiedToast() {
 }
 
 // Menu de navegação aberto ao clicar no logótipo em cima à esquerda / centro
-const APP_PAGES = new Set(['raise','home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share', 'install']);
+const APP_PAGES = new Set(['raise','home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share']);
 function goPage(next) {
   if (!APP_PAGES.has(next)) return;
   if (tab !== next) {
@@ -1177,61 +1177,10 @@ async function shareNative() {
   }
 }
 
-const FIRST_VISIT_INSTALL_KEY = 'ms_first_visit_install_shown';
-let deferredInstallPrompt = null;
-
-function isAppStandalone() {
-  return Boolean(window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true);
+function installView(){
+ const standalone=window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true;
+ return `<h1>Instalar aplicação</h1><div class="card"><h2>📲 Meu Salário no telemóvel</h2>${standalone?'<p>A aplicação já está instalada neste dispositivo.</p>':`<p>Instala a aplicação para aceder diretamente pelo ecrã principal.</p><button type="button" id="installPageButton" class="primary">Instalar aplicação</button><h3>iPhone / iPad</h3><p>No Safari, toca em Partilhar e escolhe <b>Adicionar ao ecrã principal</b>.</p><h3>Android</h3><p>No Chrome, abre o menu ⋮ e escolhe <b>Instalar aplicação</b> ou <b>Adicionar ao ecrã principal</b>.</p>`}</div>`;
 }
-
-function wasFirstVisitInstallShown() {
-  try {
-    return localStorage.getItem(FIRST_VISIT_INSTALL_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markFirstVisitInstallShown() {
-  try {
-    localStorage.setItem(FIRST_VISIT_INSTALL_KEY, '1');
-  } catch {}
-}
-
-async function runInstallPrompt() {
-  if (!deferredInstallPrompt) {
-    alert('Usa o menu do navegador para adicionar a aplicação ao ecrã principal.');
-    return false;
-  }
-  const promptEvt = deferredInstallPrompt;
-  deferredInstallPrompt = null;
-  await promptEvt.prompt();
-  try {
-    await promptEvt.userChoice;
-  } catch {}
-  return true;
-}
-
-function openFirstVisitInstallPopup() {
-  if (isAppStandalone() || wasFirstVisitInstallShown() || document.getElementById('ms-install')) return;
-  markFirstVisitInstallShown();
-  const box = document.createElement('div');
-  box.id = 'ms-install';
-  box.className = 'modal';
-  box.innerHTML = '<div class="sheet"><h2>Instalar Meu Salário?</h2><button id="ms-install-yes" class="primary">Instalar</button><button id="ms-install-no" class="secondary">Agora não</button></div>';
-  document.body.appendChild(box);
-  box.querySelector('#ms-install-no').onclick = () => box.remove();
-  box.querySelector('#ms-install-yes').onclick = async () => {
-    box.remove();
-    await runInstallPrompt();
-  };
-}
-
-function installView() {
-  const standalone = isAppStandalone();
-  return `<h1>Instalar aplicação</h1><div class="card"><h2>📲 Meu Salário no telemóvel</h2>${standalone ? '<p>A aplicação já está instalada neste dispositivo.</p>' : `<p>Instala a aplicação para aceder diretamente pelo ecrã principal.</p><button type="button" id="installPageButton" class="primary">Instalar aplicação</button><h3>iPhone / iPad</h3><p>No Safari, toca em Partilhar e escolhe <b>Adicionar ao ecrã principal</b>.</p><h3>Android</h3><p>No Chrome, abre o menu ⋮ e escolhe <b>Instalar aplicação</b> ou <b>Adicionar ao ecrã principal</b>.</p>`}</div>`;
-}
-
 function shareView() {
   const message = encodeURIComponent('Experimenta o Meu Salário: ' + APP_LINK);
   const tile = (icon, title, subtitle, id, href) => href
@@ -1245,18 +1194,31 @@ function shareView() {
   </div></div>`;
 }
 
-window.addEventListener('beforeinstallprompt', e => {
+let installEvent = null, installAsked = false;
+let installPromptEvent=null;
+window.addEventListener('beforeinstallprompt', e => {installPromptEvent=e;
   e.preventDefault();
-  deferredInstallPrompt = e;
-  if (!isAppStandalone() && !wasFirstVisitInstallShown()) {
-    setTimeout(() => {
-      if (deferredInstallPrompt) openFirstVisitInstallPopup();
-    }, 1000);
-  }
+  installEvent = e;
+  if (installAsked || window.matchMedia?.('(display-mode: standalone)').matches) return;
+  installAsked = true;
+  setTimeout(() => {
+    if (!installEvent) return;
+    const box = document.createElement('div');
+    box.id = 'ms-install';
+    box.className = 'modal';
+    box.innerHTML = '<div class="sheet"><h2>Instalar Meu Salário?</h2><button id="ms-install-yes" class="primary">Instalar</button><button id="ms-install-no" class="secondary">Agora não</button></div>';
+    document.body.appendChild(box);
+    box.querySelector('#ms-install-no').onclick = () => box.remove();
+    box.querySelector('#ms-install-yes').onclick = async () => {
+      box.remove();
+      const prompt = installEvent;
+      installEvent = null;
+      await prompt?.prompt();
+    };
+  }, 1000);
 });
-
 window.addEventListener('appinstalled', () => {
-  deferredInstallPrompt = null;
+  installEvent = null;
   document.getElementById('ms-install')?.remove();
 });
 
@@ -2278,142 +2240,151 @@ function answerCalculationQuestion(question) {
       return `<b>Pedro</b> é o idealizador do <b>Meu Salário</b>, tendo concebido a ideia original da aplicação.`;
     }
     if (q.includes('mario') && !q.includes('helder') && !q.includes('pedro')) {
-      return `<b>Mário</b> é o colaborador que prestou apoio importante com informações de regras e horários no desenvolvimento do <b>Meu Salário</b>.`;
+      return `<b>Mário</b> é o responsável pelos testes e validação prática do <b>Meu Salário</b>.`;
     }
-    return `<b>Equipa / Créditos do Meu Salário:</b><br>• <b>Pedro</b>: idealizador da aplicação<br>• <b>Hélder (Gundes)</b>: criador e programador<br>• <b>Mário</b>: colaborador com informações de regras e horários`;
+    return `A aplicação <b>Meu Salário</b> foi criada e desenvolvida por <b>Hélder</b> (GitHub: <b>Gundes</b>), idealizada por <b>Pedro</b> e testada por <b>Mário</b>.`;
   }
 
-  if (
-    q.includes('ola') ||
-    q.includes('olá') ||
-    q.includes('bom dia') ||
-    q.includes('boa tarde') ||
-    q.includes('boa noite') ||
-    q.includes('tudo bem') ||
-    q.includes('quem es') ||
-    q.includes('ajuda') ||
-    q === '?'
-  ) {
+  if (q.includes('rendimento anual') || /\banual\b/.test(q) || /\btotal do ano\b/.test(q) || /\bganhei este ano\b/.test(q) || /\bganhei em \d{4}\b/.test(q)) {
+    const openYear = month.getFullYear();
+    const maxM = annualMode === 'elapsed' ? month.getMonth() + 1 : 12;
+    let annualGross = 0, annualNet = 0;
+    for (let mIdx = 1; mIdx <= maxM; mIdx++) {
+      const item = calc(openYear, mIdx);
+      annualGross += item.gross;
+      annualNet += item.net;
+    }
+    const modeLabel = annualMode === 'elapsed' ? 'meses decorridos' : 'ano completo';
+    aiFollowUps = ['Resumo do mês', 'Julho vs agosto', 'Feriados do mês', 'Simular 3h extra'];
+    return `${topAlert}<b>Rendimento anual (${openYear} · ${modeLabel}):</b><br>• <b>Total líquido anual:</b> ${eur(annualNet)}<br>• <b>Total bruto anual:</b> ${eur(annualGross)}${aiActionButtonsHtml({ targetTab: 'annual', tabLabel: 'Ver Rendimento Anual' })}`;
+  }
+
+  if (mentioned.length >= 2 || /\b(vs|versus|comparar|diferenca entre)\b/.test(q)) {
+    const mA = mentioned[0] || { y: new Date(y, m - 2, 1).getFullYear(), m: new Date(y, m - 2, 1).getMonth() + 1, explicit: true };
+    const mB = mentioned[1] || { y, m, explicit: true };
+    const cA = calc(mA.y, mA.m);
+    const cB = calc(mB.y, mB.m);
+    const lblA = new Date(mA.y, mA.m - 1, 1).toLocaleDateString('pt-PT', { month: 'short', year: 'numeric' });
+    const lblB = new Date(mB.y, mB.m - 1, 1).toLocaleDateString('pt-PT', { month: 'short', year: 'numeric' });
+    const nightA = cA.regularHours + cA.extraNight;
+    const nightB = cB.regularHours + cB.extraNight;
+    aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Feriados do mês', 'Simular 3h extra'];
+    return `${topAlert}<b>Comparação: ${lblA} vs ${lblB}</b><br>• <b>Líquido:</b> ${eur(cA.net)} → ${eur(cB.net)} (<b>${fmtSignedEur(cB.net - cA.net)}</b>)<br>• <b>Bruto:</b> ${eur(cA.gross)} → ${eur(cB.gross)} (<b>${fmtSignedEur(cB.gross - cA.gross)}</b>)<br>• <b>Noturnas:</b> ${nightA.toFixed(2)}h → ${nightB.toFixed(2)}h (<b>${fmtSignedHours(nightB - nightA)}</b> · ${fmtSignedEur(cB.nightPay - cA.nightPay)})<br>• <b>Suplementar:</b> ${eur(cA.extra)} → ${eur(cB.extra)} (<b>${fmtSignedEur(cB.extra - cA.extra)}</b>)<br>• <b>Faltas:</b> ${cA.absenceHours.toFixed(2)}h → ${cB.absenceHours.toFixed(2)}h (<b>${fmtSignedHours(cB.absenceHours - cA.absenceHours)}</b>)<br>• <b>Subsídios (Férias/Natal):</b> ${eur(cA.subsidy)} → ${eur(cB.subsidy)} (<b>${fmtSignedEur(cB.subsidy - cA.subsidy)}</b>)${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: mB })}`;
+  }
+
+  if (q.includes('chegar a') || q.includes('atingir') || q.includes('preciso de fazer') || q.includes('objetivo') || q.includes('meta')) {
+    const goalMatch = q.match(/(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})|\d+(?:[.,]\d{1,2})?)/);
+    const goalNet = goalMatch ? num(goalMatch[1].replace(/\s/g, '').replace(/\.(?=\d{3})/g, '')) : 0;
+    if (goalNet > 0) {
+      const missingNet = Math.round((goalNet - c.net) * 100) / 100;
+      if (missingNet <= 0) {
+        aiFollowUps = ['Resumo do mês', 'Simular 3h extra', 'Julho vs agosto', 'Rendimento anual'];
+        return `${topAlert}Já atingiste a meta em <b>${monthLabel}</b>: o líquido estimado é <b>${eur(c.net)}</b> (+${eur(Math.abs(missingNet))} acima de ${eur(goalNet)}).${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
+      }
+      const taxableBase = Math.max(0, c.gross - c.subsidy - c.mealExemptPay);
+      const effIrs = effectiveTaxRateFor(taxableBase);
+      const netFactor = Math.max(0.2, 1 - 0.11 - effIrs);
+      const neededGross = missingNet / netFactor;
+      const hoursDay = neededGross / (rate * 1.425);
+      const hoursNight = neededGross / (rate * 1.925);
+      const hoursRest = neededGross / (rate * (+s.shift >= 3 ? 1.925 : 1.7));
+      aiFollowUps = ['Simular 3h extra', 'Resumo do mês', 'Como calculas o suplementar?', 'Rendimento anual'];
+      return `${topAlert}<b>Meta de ${eur(goalNet)} líquidos em ${monthLabel}:</b><br>• <b>Falta líquido:</b> ${eur(missingNet)} (~<b>${eur(neededGross)}</b> brutos)<br>• <b>Dia útil (1,425x):</b> ~<b>${hoursDay.toFixed(1)} h</b><br>• <b>Noite útil (1,925x):</b> ~<b>${hoursNight.toFixed(1)} h</b><br>• <b>Folga:</b> ~<b>${hoursRest.toFixed(1)} h</b>${aiActionButtonsHtml({ targetTab: 'simulator', tabLabel: 'Abrir Simulador', targetMonth: target })}`;
+    }
+  }
+
+  if (q.includes('media') || q.includes('mais horas') || q.includes('mais noturnas') || q.includes('mais suplementar') || q.includes('recorde') || q.includes('maior salario')) {
+    const monthsData = [];
+    for (let mIdx = 1; mIdx <= 12; mIdx++) {
+      const item = calc(y, mIdx);
+      monthsData.push({
+        m: mIdx,
+        name: new Date(y, mIdx - 1, 1).toLocaleDateString('pt-PT', { month: 'long' }),
+        net: item.net,
+        gross: item.gross,
+        night: item.regularHours + item.extraNight,
+        extraPay: item.extra
+      });
+    }
+    const avgNet = monthsData.reduce((a, b) => a + b.net, 0) / 12;
+    const avgNight = monthsData.reduce((a, b) => a + b.night, 0) / 12;
+    const topNet = [...monthsData].sort((a, b) => b.net - a.net)[0];
+    const topNight = [...monthsData].sort((a, b) => b.night - a.night)[0];
+    const topExtra = [...monthsData].sort((a, b) => b.extraPay - a.extraPay)[0];
     aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Julho vs agosto', 'Feriados do mês'];
-    return `${topAlert}Olá! Posso ajudar com cálculos e dados do <b>Meu Salário</b>. Experimenta perguntar:<br>• "Qual o líquido de agosto?" ou "Salário do mês passado"<br>• "Rendimento anual" ou "Comparar julho e agosto"<br>• "Quantas horas noturnas tenho?" ou "Feriados do mês"<br>• "Simular 4h extra na folga" ou "Faltar 1 dia"`;
+    return `${topAlert}<b>Médias e destaques de ${y}:</b><br>• <b>Média líquida:</b> ${eur(avgNet)} / mês<br>• <b>Média noturnas:</b> ${avgNight.toFixed(2)} h / mês<br>• <b>Maior líquido:</b> ${topNet.name} (${eur(topNet.net)})<br>• <b>Mais noturnas:</b> ${topNight.name} (${topNight.night.toFixed(2)} h)<br>• <b>Mais suplementar:</b> ${topExtra.name} (${eur(topExtra.extraPay)})${aiActionButtonsHtml({ targetTab: 'annual', tabLabel: 'Ver Anual' })}`;
   }
 
-  // Comparação entre dois meses (ex.: "comparar julho e agosto", "julho vs agosto", "diferença entre junho e julho")
-  const isCompareAsk =
-    mentioned.length >= 2 ||
-    (q.includes('compar') && mentioned.length >= 2) ||
-    /\bvs\b/.test(q) ||
-    q.includes('diferenca entre');
-
-  if (isCompareAsk && mentioned.length >= 2) {
-    const p1 = mentioned[0], p2 = mentioned[1];
-    const c1 = calc(p1.y, p1.m), c2 = calc(p2.y, p2.m);
-    const n1 = new Date(p1.y, p1.m - 1, 1).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' });
-    const n2 = new Date(p2.y, p2.m - 1, 1).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' });
-    const diffNet = c2.net - c1.net;
-    const diffGross = c2.gross - c1.gross;
-    const diffNight = (c2.regularHours + c2.extraNight) - (c1.regularHours + c1.extraNight);
-    aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Ocorrências do mês', 'Saldo do banco de horas'];
-    return `${topAlert}<b>Comparação ${n1} vs ${n2}:</b><br>• Líquido: ${eur(c1.net)} → ${eur(c2.net)} (<b>${fmtSignedEur(diffNet)}</b>)<br>• Bruto: ${eur(c1.gross)} → ${eur(c2.gross)} (<b>${fmtSignedEur(diffGross)}</b>)<br>• Noturnas: ${(c1.regularHours + c1.extraNight).toFixed(2)}h → ${(c2.regularHours + c2.extraNight).toFixed(2)}h (<b>${fmtSignedHours(diffNight)}</b>)${aiActionButtonsHtml({ targetTab: 'annual', tabLabel: 'Ver rendimento anual', targetMonth: p2 })}`;
+  if (q.includes('resumo') || q.includes('tudo deste mes') || q.includes('balanco')) {
+    const hasMeal = s.mealAllowance === 'true' && (c.mealPay > 0 || c.mealDays > 0);
+    aiFollowUps = ['Rendimento anual', 'Julho vs agosto', 'Feriados do mês', 'Perfil ativo'];
+    const lines = [
+      `${topAlert}<b>Resumo · ${monthLabel}</b>`,
+      `• <b>Líquido:</b> ${eur(c.net)} (Bruto: ${eur(c.gross)})`,
+      `• <b>Descontos:</b> SS ${eur(c.ss)} + IRS ${eur(c.irs)}`,
+      `• <b>Noturnas:</b> ${(c.regularHours + c.extraNight).toFixed(2)} h (${eur(c.nightPay)})`
+    ];
+    if (c.extra > 0 || c.bank > 0) lines.push(`• <b>Suplementar:</b> ${eur(c.extra)} + ${c.bank.toFixed(2)} h banco`);
+    if (hasMeal) lines.push(`• <b>Alimentação:</b> ${eur(c.mealPay)} (${c.mealDays.toFixed(2).replace(/\.00$/, '')} d)`);
+    if (c.absenceHours > 0 || c.absence > 0) lines.push(`• <b>Faltas:</b> ${c.absenceHours.toFixed(2)} h (-${eur(c.absence + c.shiftDed)})`);
+    if (occ.ferias.length) lines.push(`• <b>Dias de férias usados:</b> ${occ.ferias.length}`);
+    if (occ.fhdHours > 0) lines.push(`• <b>Horas FHD usadas:</b> ${occ.fhdHours.toFixed(2)} h`);
+    return `${lines.join('<br>')}${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Detalhes', targetMonth: target })}`;
   }
 
-  // Rendimento anual / projeção até ao fim do ano
-  if (q.includes('anual') || q.includes('ano inteiro') || q.includes('ano completo') || q.includes('fim do ano') || q.includes('projecao')) {
-    const isAllYear = q.includes('completo') || q.includes('inteiro') || q.includes('fim do ano') || q.includes('projecao');
-    const maxM = isAllYear ? 12 : Math.max(1, month.getMonth() + 1);
-    let sumGross = 0, sumNet = 0, sumIrs = 0, sumSs = 0;
-    for (let idx = 1; idx <= maxM; idx++) {
-      const cm = calc(y, idx);
-      sumGross += cm.gross;
-      sumNet += cm.net;
-      sumIrs += cm.irs;
-      sumSs += cm.ss;
-    }
-    const modeLabel = isAllYear ? `Ano completo (${y})` : `Meses decorridos até ${new Date(y, maxM - 1, 1).toLocaleDateString('pt-PT', { month: 'long' })} (${y})`;
-    aiFollowUps = ['Ano completo', 'Resumo do mês', 'Quanto vou receber no próximo mês?', 'Saldo do banco de horas'];
-    return `${topAlert}<b>${modeLabel}:</b><br>• Líquido: <b>${eur(sumNet)}</b><br>• Bruto: ${eur(sumGross)}<br>• Descontos: ${eur(sumIrs + sumSs)} (IRS ${eur(sumIrs)} + SS ${eur(sumSs)})${aiActionButtonsHtml({ targetTab: 'annual', tabLabel: 'Abrir Rendimento anual', targetMonth: { y, m: maxM, explicit: true } })}`;
+  if (q.includes('perfil') || q.includes('escalao') || q.includes('irs jovem') || q.includes('diuturnidad') || q.includes('base ativo') || q.includes('historico')) {
+    const prevReg = previousSalaryForMonth(calKey);
+    const youthTxt = s.youth === 'true' ? `Sim (${s.youthYear}.º ano · ${Math.round(youthFactor() * 100)}% isenção até ao limite)` : 'Não';
+    const maritalTxt = +s.marital === 1 ? 'Casado (1 titular)' : +s.marital === 2 ? 'Casado (2 titulares)' : 'Não casado';
+    aiFollowUps = ['Resumo do mês', 'Valor/hora', 'Regras da app', 'Rendimento anual'];
+    return `${topAlert}<b>Perfil ativo em ${monthLabel}:</b><br>• <b>Base:</b> ${eur(num(s.base))} (${prevReg ? 'histórico salarial' : 'definições atuais'})<br>• <b>Turno:</b> ${shiftLabel(s.shift)} (divisor ${div}h) | <b>Diut.:</b> ${s.seniority} (${eur(num(s.seniority) * 42.81)})<br>• <b>Fiscal:</b> ${maritalTxt}, ${s.depend} dep. | <b>IRS Jovem:</b> ${youthTxt}${aiActionButtonsHtml({ targetTab: 'settings', tabLabel: 'Abrir Definições', targetMonth: target })}`;
   }
 
-  // Férias
-  if (q.includes('feria')) {
-    const vac = vacationStats(y);
-    aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Rendimento anual', 'Saldo do banco de horas'];
-    return `${topAlert}<b>Férias em ${y}:</b><br>• Disponíveis: <b>${vac.left} dias</b> (${vac.days} marcados de ${vac.allowance} dias)${aiActionButtonsHtml({ targetTab: 'vacations', tabLabel: 'Abrir Gestão de férias', targetMonth: target })}`;
+  if (q.includes('regra') || q.includes('limite') || q.includes('multiplicador') || q.includes('como funciona')) {
+    aiFollowUps = ['Resumo do mês', 'Feriados do mês', 'Simular 3h extra'];
+    return `${topAlert}<b>Regras principais do Meu Salário:</b><br>• <b>Período:</b> dia 16 do mês anterior a dia 15 do mês atual.<br>• <b>Noturnas (22:00–07:00):</b> +50% sobre o valor/hora.<br>• <b>Suplementar:</b> 1,425x em dia útil (+0,5x noturno); 1,70x em folga (1.º/2.º/Normal) ou 2,20x na 1.ªh e 1,925x seguintes (3.º/4.º/5.º).<br>• <b>Alimentação:</b> 8,50 €/dia (6,15 € isentos + 2,35 € sujeitos a IRS).<br>• <b>Subsídios:</b> férias (julho) e Natal (novembro) = média bruta dos 3 meses anteriores.<br>• <b>Sugestões:</b> até 5/mês (30,00 € cada).`;
   }
 
-  // Banco de horas / FHD
-  if (q.includes('banco') || q.includes('fhd')) {
-    const entries = bankLedger();
-    const earned = entries.reduce((acc, item) => acc + Math.max(0, item.hours), 0);
-    const used = entries.reduce((acc, item) => acc + Math.max(0, -item.hours), 0);
-    aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Simular 4h extra', 'Rendimento anual'];
-    return `${topAlert}<b>Banco de horas:</b><br>• Saldo atual: <b>${bankSaldo.toFixed(2)} h</b><br>• Acumuladas: ${earned.toFixed(2)} h · Saídas FHD: ${used.toFixed(2)} h${aiActionButtonsHtml({ targetTab: 'bank', tabLabel: 'Abrir Banco de horas', targetMonth: target })}`;
-  }
-
-  // Feriados no período do mês
-  if (q.includes('feriado')) {
+  if (q.includes('feriado') || q.includes('pascoa')) {
     const hols = periodHolidays(y, m);
-    aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Faltar 1 dia', 'Rendimento anual'];
+    aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Rendimento anual', 'Calendário'];
     if (!hols.length) {
-      return `${topAlert}<b>Feriados (${monthLabel}, 16 a 15):</b><br>• Nenhum feriado registado neste período.${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Ver Calendário', targetMonth: target })}`;
+      return `${topAlert}Sem feriados em ${monthLabel}.${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
     }
-    const items = hols.map(h => `${h.shortLabel} (${h.isWorkDay ? 'dia útil' : 'folga/sem turno'})`).join(', ');
-    return `${topAlert}<b>Feriados (${monthLabel}, 16 a 15):</b> ${hols.length} dia(s)<br>• ${escapeHtml(items)}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Ver Calendário', targetMonth: target })}`;
+    return `${topAlert}${hols.map(h => `• ${h.shortLabel} - ${h.isWorkDay ? 'Dia Util' : 'Folga'}`).join('<br>')}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
   }
 
-  // Ocorrências / faltas / trabalho suplementar no período
-  if (q.includes('ocorrencia') || q.includes('falta') || q.includes('suplementar') || q.includes('extra')) {
-    const extraNumMatch = q.match(/(\d+(?:[.,]\d+)?)\s*h/);
-    if (extraNumMatch && (q.includes('simul') || q.includes('se fizer') || q.includes('fizer') || q.includes('extra') || q.includes('suplementar'))) {
-      const hrs = Math.max(0.25, Math.min(24, num(extraNumMatch[1])));
-      const onRestDay = q.includes('folga') || q.includes('descanso');
-      const startClock = q.includes('noite') || q.includes('23') ? '23:00' : '08:00';
-      const simDate = new Date(y, m - 1, 1);
-      const prev = state.settings;
-      state.settings = { ...s, shift: onRestDay ? '1' : s.shift };
-      let simRes;
-      try {
-        simRes = supplement(simDate, {
-          status: 'Trabalho suplementar',
-          extraStart: startClock,
-          duration: String(hrs),
-          breakPunch: false,
-          payment: 'Receber dinheiro'
-        }, rate);
-      } finally {
-        state.settings = prev;
-      }
-      aiFollowUps = ['Resumo do mês', 'Simular 4h extra na folga', 'Ocorrências do mês', 'Rendimento anual'];
-      return `${topAlert}<b>Simulação ${hrs}h extra (${onRestDay ? 'dia de folga' : 'dia útil'} · ${monthLabel}):</b><br>• Pagamento bruto estimado: <b>${eur(simRes.pay)}</b><br>• Noturnas geradas: ${simRes.night.toFixed(2)} h · Valor hora: ${eur(rate)}${aiActionButtonsHtml({ targetTab: 'simulator', tabLabel: 'Abrir Simulador', targetMonth: target })}`;
-    }
-
-    // Simulação de falta ("faltar X dias", "se faltar", "desconto de faltar")
-    const shiftNum = +s.shift;
-    const isAbsenceSim =
-      q.includes('faltar') ||
-      q.includes('se faltar') ||
-      q.includes('quanto desconto') ||
-      q.includes('quanto perco') ||
-      isShiftAbsenceFollowUp(q, shiftNum);
-
-    if (isAbsenceSim) {
-      const dayMatch = q.match(/(\d+)\s*dia/);
-      const daysCount = dayMatch ? Math.max(1, Math.min(31, parseInt(dayMatch[1], 10))) : 1;
-
+  const shiftNum = +s.shift;
+  if (q.includes('e se ') || q.includes('simular') || q.includes('se fizer') || q.includes('se faltar') || isShiftAbsenceFollowUp(q, shiftNum)) {
+    const matchHours = q.match(/(\d+(?:[.,]\d+)?)\s*h/);
+    const matchDays = q.match(/(\d+(?:[.,]\d+)?)\s*dia/);
+    if (q.includes('faltar') || isShiftAbsenceFollowUp(q, shiftNum)) {
+      const daysCount = matchDays ? num(matchDays[1]) : 1;
       if ([3, 4, 5].includes(shiftNum)) {
-        const dayOpt = detectShiftAbsenceDay(q, shiftNum);
-        if (!dayOpt) {
-          const dayNames = (SHIFT_ABSENCE_DAYS[shiftNum] || []).map(opt => opt.label.toLowerCase()).join(', ');
-          aiFollowUps = ['Segunda', 'Terça', 'Quarta', 'Sexta'];
-          return `${topAlert}No <b>${shiftNum}° turno</b>, em que dia vai faltar? (${dayNames})`;
+        const chosenDay = detectShiftAbsenceDay(q, shiftNum);
+        const shiftOpts = SHIFT_ABSENCE_DAYS[shiftNum];
+        if (!chosenDay) {
+          aiFollowUps = shiftOpts.map(dOpt => `Faltar ${daysCount} dia(s) na ${dOpt.label}`);
+          return `${topAlert}Para o <b>${shiftNum}° turno</b>, em que dia vai faltar?`;
         }
-        return formatShiftAbsenceResult({ daysCount, dayOpt, shiftNum, monthLabel, rate, s, c, y, m, topAlert, target });
+        return formatShiftAbsenceResult({
+          daysCount,
+          dayOpt: chosenDay,
+          shiftNum,
+          monthLabel,
+          rate,
+          s,
+          c,
+          y,
+          m,
+          topAlert,
+          target
+        });
       }
-
       const hoursPerDay = Math.round((div / 5) * 100) / 100;
       const missedHours = Math.round(daysCount * hoursPerDay * 100) / 100;
       const lostBase = Math.round(missedHours * rate * 100) / 100;
-      const monthlyShiftPay = +s.shift === 0 ? 0 : (num(s.base) + num(s.seniority) * 42.81) * 0.1;
+      const monthlyShiftPay = shiftNum === 0 ? 0 : (num(s.base) + num(s.seniority) * 42.81) * 0.1;
       const workDaysInPeriod = (() => {
         let count = 0;
         for (let dIter = new Date(y, m - 2, 16), endIter = new Date(y, m - 1, 15); dIter <= endIter; dIter.setDate(dIter.getDate() + 1)) {
@@ -2426,939 +2397,989 @@ function answerCalculationQuestion(question) {
       const lostMeal = s.mealAllowance === 'true' && s.mealAllowanceDays === 'all' && c.mealPay > 0 ? Math.round(daysCount * MEAL_ALLOWANCE_PER_DAY * 100) / 100 : 0;
       const totalLost = Math.round((lostBase + lostShift + lostMeal) * 100) / 100;
       aiFollowUps = ['Resumo do mês', 'Ocorrências do mês', 'Simular 3h extra', 'Rendimento anual'];
-      return `${topAlert}<b>Faltar ${daysCount} dia(s) (${shiftLabel(s.shift)}) em ${monthLabel}: -${eur(totalLost)} brutos.</b><br>• Base: -${eur(lostBase)} (${missedHours.toFixed(2)}h × ${eur(rate)})<br>• Desconto subsídio de turno: -${eur(lostShift)}${lostMeal ? `<br>• Alimentação: -${eur(lostMeal)}` : ''}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Ir para Calendário', targetMonth: target })}`;
+      return `${topAlert}<b>Faltar ${daysCount} dia(s) em ${monthLabel}: -${eur(totalLost)} brutos.</b><br>• Base: -${eur(lostBase)} (${missedHours.toFixed(2)}h × ${eur(rate)})<br>• Desconto subsídio de turno: -${eur(lostShift)}${lostMeal ? `<br>• Alimentação: -${eur(lostMeal)}` : ''}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Ir para Calendário', targetMonth: target })}`;
     }
-
-    aiFollowUps = ['Resumo do mês', 'Feriados do mês', 'Saldo do banco de horas', 'Rendimento anual'];
-    return `${topAlert}<b>Ocorrências em ${monthLabel} (16 a 15):</b><br>• Faltas/FHD: ${occ.faltas.length ? escapeHtml(occ.faltas.join(', ')) : 'nenhuma'}<br>• Férias: ${occ.ferias.length ? escapeHtml(occ.ferias.join(', ')) : 'nenhuma'}<br>• Suplementar: ${occ.extras.length ? `${escapeHtml(occ.extras.join(', '))} (${eur(c.extra)})` : 'nenhum'}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
+    const simH = matchHours ? num(matchHours[1]) : 3;
+    const isRest = q.includes('folga');
+    const mult = isRest ? (shiftNum >= 3 ? 1.925 : 1.7) : 1.425;
+    const extraGross = Math.round(simH * rate * mult * 100) / 100;
+    const baseWithoutSub = Math.max(0, c.gross - c.subsidy - c.mealExemptPay);
+    const effRate = effectiveTaxRateFor(baseWithoutSub);
+    const irsDelta = Math.round(extraGross * effRate * 100) / 100;
+    const ssDelta = Math.round(extraGross * 0.11 * 100) / 100;
+    const extraNet = Math.max(0, extraGross - irsDelta - ssDelta);
+    aiFollowUps = ['E se faltar 1 dia?', 'Resumo do mês', 'Regras da app', 'Rendimento anual'];
+    return `${topAlert}<b>+${simH}h extra em ${monthLabel} (${isRest ? 'folga' : 'dia útil'}):</b><br>• <b>Bruto:</b> +${eur(extraGross)} (${simH}h × ${eur(rate)} × ${mult}x)<br>• <b>Líquido aprox.:</b> +${eur(extraNet)} (após SS 11% e IRS ${(effRate * 100).toFixed(1).replace('.', ',')}%)<br>• <i>Nota: +0,5x se apanhar 22:00–07:00.</i>${aiActionButtonsHtml({ targetTab: 'simulator', tabLabel: 'Abrir Simulador', targetMonth: target })}`;
   }
 
-  // Horas noturnas
-  if (q.includes('noturna') || q.includes('noite')) {
-    const totalNight = c.regularHours + c.extraNight;
-    aiFollowUps = ['Resumo do mês', 'Salário bruto e descontos', 'Ocorrências do mês', 'Rendimento anual'];
-    return `${topAlert}<b>Horas noturnas em ${monthLabel}:</b><br>• Total: <b>${totalNight.toFixed(2)} h</b> (regulares ${c.regularHours.toFixed(2)} h + extra ${c.extraNight.toFixed(2)} h)<br>• Valor noturnas regulares: ${eur(c.nightPay)}${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver detalhe do salário', targetMonth: target })}`;
+  if (q.includes('ocorrencia') || q.includes('que dias') || q.includes('quantas faltas') || q.includes('quantos dias')) {
+    aiFollowUps = ['Resumo do mês', 'Feriados do mês', 'Simular 3h extra', 'Rendimento anual'];
+    return `${topAlert}<b>Ocorrências em ${monthLabel}:</b><br>• <b>Suplementar:</b> ${occ.extras.length ? occ.extras.join(', ') : 'nenhum'}<br>• <b>Faltas / FHD:</b> ${occ.faltas.length ? occ.faltas.join(', ') : 'nenhuma'}<br>• <b>Férias:</b> ${occ.ferias.length ? occ.ferias.join(', ') : 'nenhuma'}${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
   }
 
-  // Descontos (IRS / SS) ou bruto
-  if (q.includes('desconto') || q.includes('irs') || q.includes('seguranca social') || q.includes('bruto')) {
-    aiFollowUps = ['Resumo do mês', 'Horas noturnas', 'Rendimento anual', 'Ocorrências do mês'];
-    return `${topAlert}<b>Bruto e descontos · ${monthLabel}:</b><br>• Bruto: <b>${eur(c.gross)}</b><br>• Descontos totais: <b>${eur(c.ss + c.irs)}</b> (IRS ${eur(c.irs)} + SS ${eur(c.ss)})<br>• Líquido: <b>${eur(c.net)}</b>${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Abrir Detalhes do vencimento', targetMonth: target })}`;
+  if (q.includes('como chegaste') || q.includes('como calculas') || q.includes('passo a passo') || q.includes('explica')) {
+    if (q.includes('noturn')) {
+      aiFollowUps = ['Como calculas o IRS?', 'Noturnas do mês', 'Feriados do mês', 'Resumo do mês'];
+      return `${topAlert}<b>Cálculo das noturnas (${monthLabel}):</b><br>• <b>Salário base:</b> ${eur(c.base)} (${shiftLabel(s.shift)}, valor/hora ${eur(rate)})<br>• <b>Horas regulares:</b> ${c.regularHours.toFixed(2)} h × ${eur(rate)} × 0,5 = <b>${eur(c.nightPay)}</b>${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
+    }
+    if (q.includes('suplementar') || q.includes('extra')) {
+      aiFollowUps = ['Simular 3h extra', 'Regras da app', 'Rendimento anual', 'Resumo do mês'];
+      return `${topAlert}<b>Cálculo do suplementar (${monthLabel}):</b><br>• <b>Salário base:</b> ${eur(c.base)} (hora base ${eur(rate)})<br>• <b>Pago:</b> ${eur(c.extra)} (${c.extraDays} dia(s)) | <b>Banco:</b> ${c.bank.toFixed(2)} h${aiActionButtonsHtml({ targetTab: 'simulator', tabLabel: 'Abrir Simulador', targetMonth: target })}`;
+    }
+    const prevRef = new Date(y, m - 2, 1);
+    const prevEnd = new Date(y, m - 1, 0).getDate();
+    const mmCurr = String(m).padStart(2, '0');
+    const mmPrev = String(prevRef.getMonth() + 1).padStart(2, '0');
+    const hasMeal = s.mealAllowance === 'true' && (c.mealPay > 0 || c.mealDays > 0);
+    const baseWithoutNight = Math.max(0, c.gross - c.subsidy - c.nightPay - c.mealExemptPay);
+    const compParts = [`base ${eur(c.base)}`, shiftLabel(s.shift)];
+    if (c.seniority > 0) compParts.push(`diuturnidades ${eur(c.seniority)}`);
+    if (c.shiftPay > 0) compParts.push(`subs. turno ${eur(c.shiftPay)}`);
+    if (c.premium > 0) compParts.push(`prémio 4.º turno ${eur(c.premium)}`);
+    if (hasMeal) compParts.push(`alimentação sujeita a IRS ${eur(c.mealTaxablePay)} (isento ${eur(c.mealExemptPay)})`);
+    if (c.extra > 0) compParts.push(`suplementar ${eur(c.extra)}`);
+    if (c.suggestionPay > 0) compParts.push(`sugestões ${eur(c.suggestionPay)}`);
+    if (c.absence > 0) compParts.push(`faltas -${eur(c.absence)}`);
+    if (c.shiftDed > 0) compParts.push(`ajuste turno -${eur(c.shiftDed)}`);
+    aiFollowUps = ['Resumo do mês', 'Perfil ativo', 'Rendimento anual'];
+    return `${topAlert}<b>Passo a passo do IRS (${eur(c.irs)}) em ${monthLabel}:</b><br>1. <b>Base tributável sem noturnas (${eur(baseWithoutNight)}):</b> inclui ${compParts.join(' · ')}.<br>2. <b>Noturnas 16–${prevEnd}/${mmPrev} (${eur(c.prevHalfNightPay)}):</b> taxa ~${c.prevNightRatePct}% = <b>${eur(c.prevNightIrs)}</b>.<br>3. <b>Noturnas 01–15/${mmCurr} (${eur(c.currHalfNightPay)}):</b> taxa ~${c.currNightRatePct}% = <b>${eur(c.currNightIrs)}</b>.<br>4. <b>Total IRS:</b> <b>${eur(c.irs)}</b> | <b>SS (11%):</b> <b>${eur(c.ss)}</b>${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
   }
 
-  // Resumo / salário líquido do mês
-  const extraBadges = [];
-  if (m === 7) extraBadges.push(`Subs. férias ${eur(c.subsidy)}`);
-  if (m === 11) extraBadges.push(`Subs. Natal ${eur(c.subsidy)}`);
-  if (c.mealPay > 0) extraBadges.push(`Alimentação ${eur(c.mealPay)}`);
+  if (q.includes('alimentacao') || q.includes('8,5') || q.includes('8.5') || q.includes('6,15') || q.includes('2,35')) {
+    aiFollowUps = ['Resumo do mês', 'Como calculas o IRS?', 'Ocorrências do mês', 'Regras da app'];
+    const modeLabel = MEAL_DAY_OPTIONS.find(o => o.value === s.mealAllowanceDays)?.label || 'Todos os dias';
+    if (s.mealAllowance !== 'true') {
+      return `${topAlert}<b>Subsídio de alimentação em ${monthLabel}: 0,00 €</b> (desativado nas Definições).${aiActionButtonsHtml({ targetTab: 'settings', tabLabel: 'Ativar nas Definições' })}`;
+    }
+    if (!(c.mealPay > 0 || c.mealDays > 0)) {
+      return `${topAlert}<b>Subsídio de alimentação em ${monthLabel}: 0,00 €</b> (sem dias elegíveis neste período).${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
+    }
+    return `${topAlert}<b>Subsídio de alimentação (${monthLabel}): ${eur(c.mealPay)}</b><br>• <b>Dias:</b> ${c.mealDays.toFixed(2).replace(/\.00$/, '')} d (modo: ${modeLabel})<br>• <b>Isento IRS (6,15 €/d):</b> ${eur(c.mealExemptPay)}<br>• <b>Sujeito IRS (2,35 €/d):</b> ${eur(c.mealTaxablePay)}${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
+  }
 
-  aiFollowUps = ['Rendimento anual', 'Julho vs agosto', 'Ocorrências do mês', 'Feriados do mês'];
-  return `${topAlert}<b>Resumo · ${monthLabel} (${shiftLabel(s.shift)}):</b><br>• Líquido: <b>${eur(c.net)}</b><br>• Bruto: ${eur(c.gross)} · Descontos: ${eur(c.ss + c.irs)}<br>• Noturnas: ${(c.regularHours + c.extraNight).toFixed(2)} h · Extra: ${eur(c.extra)}${extraBadges.length ? `<br>• Inclui: ${escapeHtml(extraBadges.join(' · '))}` : ''}${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver detalhes', targetMonth: target })}`;
-}
+  if (q.includes('turno normal') || q.includes('08:00') || q.includes('17:30') || q.includes('subsidio de turno') || q.includes('3° turno') || q.includes('3o turno') || q.includes('turno')) {
+    aiFollowUps = ['Valor/hora', 'Perfil ativo', 'Feriados do mês', 'Resumo do mês'];
+    return `${topAlert}<b>Turnos:</b><br>• <b>Turno Normal:</b> 08:00–17:30 (seg.–sex., 0,00 € subsídio)<br>• <b>3° Turno:</b> seg.–qui. 23:00–06:00 e sex. 23:00–08:30 (37,5h)<br>• <b>1° a 5° Turno:</b> +10% subsídio de turno (+125,00 € prémio no 4° Turno).${aiActionButtonsHtml({ targetTab: 'compare', tabLabel: 'Comparar Turnos', targetMonth: target })}`;
+  }
 
-function ensureAiAssistantStyles() {
-  if (document.getElementById('ms-ai-chat-style')) return;
-  const st = document.createElement('style');
-  st.id = 'ms-ai-chat-style';
-  st.textContent = `
-    #ms-ai-fab {
-      position: fixed;
-      right: 16px;
-      bottom: 18px;
-      z-index: 1050;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 11px 15px;
-      border: 0;
-      border-radius: 999px;
-      background: var(--primary, #123d70);
-      color: #fff;
-      font-size: 13.5px;
-      font-weight: 700;
-      box-shadow: 0 8px 24px rgba(10, 25, 47, 0.28);
-      cursor: pointer;
-    }
-    #ms-ai-panel {
-      position: fixed;
-      right: 16px;
-      bottom: 74px;
-      z-index: 1060;
-      width: min(360px, calc(100vw - 24px));
-      max-height: min(520px, calc(100vh - 96px));
-      display: flex;
-      flex-direction: column;
-      background: var(--card, #fff);
-      color: var(--ink, #1a3149);
-      border: 1px solid var(--line, #dce5ee);
-      border-radius: 16px;
-      box-shadow: 0 14px 36px rgba(10, 25, 47, 0.26);
-      overflow: hidden;
-    }
-    #ms-ai-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 14px;
-      background: var(--primary, #123d70);
-      color: #fff;
-      font-weight: 700;
-      font-size: 14px;
-    }
-    #ms-ai-messages {
-      padding: 12px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      flex: 1;
-      font-size: 13px;
-      line-height: 1.45;
-    }
-    .ms-ai-msg {
-      padding: 9px 12px;
-      border-radius: 12px;
-      max-width: 92%;
-      word-break: break-word;
-    }
-    .ms-ai-msg.bot {
-      align-self: flex-start;
-      background: var(--soft, #eef3f8);
-      color: var(--ink, #1a3149);
-    }
-    .ms-ai-msg.user {
-      align-self: flex-end;
-      background: var(--primary, #123d70);
-      color: #fff;
-    }
-    #ms-ai-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      padding: 0 12px 10px;
-    }
-    .ms-ai-chip {
-      border: 1px solid var(--line, #cfd9e3);
-      background: var(--card, #fff);
-      color: var(--ink, #1a3149);
-      border-radius: 999px;
-      padding: 5px 10px;
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    #ms-ai-form {
-      display: flex;
-      gap: 6px;
-      padding: 10px 12px;
-      border-top: 1px solid var(--line, #dce5ee);
-      background: var(--card, #fff);
-    }
-    #ms-ai-input {
-      flex: 1;
-      min-width: 0;
-      margin: 0;
-      padding: 9px 11px;
-      border-radius: 10px;
-      border: 1px solid var(--line, #c5d4e2);
-      font-size: 13px;
-    }
-  `;
-  document.head.appendChild(st);
+  if (q.includes('valor hora') || q.includes('valor/hora') || q.includes('hora base')) {
+    aiFollowUps = ['Resumo do mês', 'Simular 3h extra', 'Perfil ativo', 'Regras da app'];
+    return `${topAlert}<b>Valor/hora em ${monthLabel}: ${eur(rate)}</b><br>• Fórmula: (${eur(num(s.base))} + ${eur(num(s.seniority) * 42.81)}) × 12 ÷ (${div}h × 52)${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
+  }
+
+  if (q.includes('noturn')) {
+    aiFollowUps = ['Como calculas as noturnas?', 'Julho vs agosto', 'Feriados do mês', 'Resumo do mês'];
+    return `${topAlert}<b>Noturnas em ${monthLabel}: ${(c.regularHours + c.extraNight).toFixed(2)} h (${eur(c.nightPay)})</b><br>• Regulares: <b>${c.regularHours.toFixed(2)} h</b> | Suplementares: <b>${c.extraNight.toFixed(2)} h</b>${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
+  }
+
+  if (q.includes('suplementar') || q.includes('extra')) {
+    aiFollowUps = ['Simular 3h extra', 'Regras da app', 'Rendimento anual', 'Ocorrências do mês'];
+    return `${topAlert}<b>Suplementar em ${monthLabel}:</b> <b>${eur(c.extra)}</b> pagos (${c.extraDays} dia(s)) + <b>${c.bank.toFixed(2)} h</b> em banco.${aiActionButtonsHtml({ targetTab: 'simulator', tabLabel: 'Abrir Simulador', targetMonth: target })}`;
+  }
+
+  if (q.includes('banco') || q.includes('fhd')) {
+    aiFollowUps = ['Ocorrências do mês', 'Simular 3h extra', 'Rendimento anual', 'Resumo do mês'];
+    return `${topAlert}<b>Banco de horas: ${bankSaldo.toFixed(2)} h</b><br>• Entram horas de suplementar marcadas para banco/manuais; saem horas com <b>FHD</b> no calendário.${aiActionButtonsHtml({ targetTab: 'bank', tabLabel: 'Abrir Banco de Horas' })}`;
+  }
+
+  if (q.includes('ferias') || q.includes('natal') || q.includes('subsidio') || q.includes('subiu')) {
+    const vac = vacationStats(y);
+    aiFollowUps = ['Resumo do mês', 'Julho vs agosto', 'Feriados do mês', 'Rendimento anual'];
+    const subTxt = c.subsidy > 0
+      ? `<b>Subsídio em ${monthLabel}: ${eur(c.subsidy)}</b> (média bruta dos 3 meses anteriores).`
+      : `<b>Sem subsídio extra em ${monthLabel}</b> (pagos em julho e novembro).`;
+    return `${topAlert}${subTxt}<br>• Férias ${y}: <b>${vac.left} dia(s)</b> disponíveis de ${vac.allowance}.${aiActionButtonsHtml({ targetTab: 'vacations', tabLabel: 'Abrir Férias', targetMonth: target })}`;
+  }
+
+  if (q.includes('irs') || q.includes('seguranca social') || q.includes('desconto') || q.includes('liquido') || q.includes('limpo') || q.includes('salario') || q.includes('bruto') || q.includes('recebi')) {
+    aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Julho vs agosto', 'Como calculas o IRS?'];
+    return `${topAlert}<b>Salário em ${monthLabel}:</b><br>• <b>Líquido:</b> ${eur(c.net)}<br>• <b>Bruto:</b> ${eur(c.gross)} | <b>SS:</b> ${eur(c.ss)} | <b>IRS:</b> ${eur(c.irs)}${aiActionButtonsHtml({ targetTab: 'salary', tabLabel: 'Ver Salário', targetMonth: target })}`;
+  }
+
+  if (q.includes('falta')) {
+    aiFollowUps = ['Ocorrências do mês', 'E se faltar 1 dia?', 'Resumo do mês', 'Rendimento anual'];
+    return `${topAlert}<b>Faltas em ${monthLabel}: ${c.absenceHours.toFixed(2)} h</b> (-${eur(c.absence)} base e -${eur(c.shiftDed)} subs. turno).${aiActionButtonsHtml({ targetTab: 'calendar', tabLabel: 'Abrir Calendário', targetMonth: target })}`;
+  }
+
+  aiFollowUps = ['Resumo do mês', 'Rendimento anual', 'Feriados do mês', 'Quem criou a app?'];
+  return `Não consigo calcular esse pedido. Pergunta sobre salários, rendimento anual, comparação de meses, feriados, alimentação, metas, regras ou quem criou a app.`;
 }
 
 function renderAiAssistant() {
-  ensureAiAssistantStyles();
-  let fab = document.getElementById('ms-ai-fab');
-  if (!fab) {
-    fab = document.createElement('button');
-    fab.id = 'ms-ai-fab';
-    fab.type = 'button';
-    fab.setAttribute('aria-label', 'Abrir assistente de cálculos');
-    fab.innerHTML = '<span>🤖</span><span>IA</span>';
-    fab.onclick = () => {
-      aiChatOpen = !aiChatOpen;
-      renderAiAssistant();
-      if (aiChatOpen) {
-        setTimeout(() => document.getElementById('ms-ai-input')?.focus(), 30);
-      }
-    };
-    document.body.appendChild(fab);
+  saveAiSession();
+  let root = document.getElementById('ms-ai-assistant');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'ms-ai-assistant';
+    document.body.appendChild(root);
   }
-
-  let panel = document.getElementById('ms-ai-panel');
   if (!aiChatOpen) {
-    if (panel) panel.remove();
+    root.innerHTML = `<button type="button" id="openAiChat" aria-label="Abrir assistente IA de cálculos" style="position:fixed;right:16px;bottom:18px;z-index:999;border:0;border-radius:999px;padding:12px 16px;background:var(--primary,#123d70);color:#fff;font-weight:700;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.22);cursor:pointer">🤖 Dúvidas IA</button>`;
+    const btn = $('#openAiChat');
+    if (btn) btn.onclick = () => { aiChatOpen = true; renderAiAssistant(); };
     return;
   }
 
-  if (!panel) {
-    panel = document.createElement('section');
-    panel.id = 'ms-ai-panel';
-    panel.setAttribute('aria-label', 'Assistente IA do Meu Salário');
-    document.body.appendChild(panel);
-  }
-
-  panel.innerHTML = `
-    <div id="ms-ai-header">
-      <span>🤖 Assistente Meu Salário</span>
-      <div style="display:flex;align-items:center;gap:6px">
-        <button type="button" id="ms-ai-clear" aria-label="Limpar conversa" title="Limpar conversa" style="border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:8px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer">Limpar</button>
-        <button type="button" id="ms-ai-close" aria-label="Fechar assistente" style="border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:8px;width:28px;height:28px;font-size:14px;cursor:pointer">✕</button>
+  root.innerHTML = `
+    <div style="position:fixed;right:14px;bottom:18px;width:min(360px,calc(100vw - 28px));max-height:72vh;display:flex;flex-direction:column;background:var(--card,#fff);color:var(--ink,#1a3149);border:1px solid var(--line,#dce4ee);border-radius:18px;box-shadow:0 12px 32px rgba(0,0,0,.25);z-index:1000;overflow:hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:var(--primary,#123d70);color:#fff">
+        <strong style="font-size:14px">🤖 Assistente de Cálculos</strong>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button type="button" id="clearAiChat" title="Limpar histórico da conversa" aria-label="Limpar histórico da conversa" style="border:0;background:rgba(255,255,255,.16);color:#fff;font-size:11px;font-weight:700;padding:5px 9px;border-radius:8px;cursor:pointer">🧹 Limpar</button>
+          <button type="button" id="closeAiChat" aria-label="Fechar assistente IA" style="border:0;background:transparent;color:#fff;font-size:18px;cursor:pointer;line-height:1">✕</button>
+        </div>
       </div>
-    </div>
-    <div id="ms-ai-messages">
-      ${aiMessages.map(m => `<div class="ms-ai-msg ${m.role}">${m.role === 'bot' ? m.text : escapeHtml(m.text)}</div>`).join('')}
-    </div>
-    <div id="ms-ai-chips">
-      ${aiFollowUps.map(txt => `<button type="button" class="ms-ai-chip" data-ai-q="${escapeHtml(txt)}">${escapeHtml(txt)}</button>`).join('')}
-    </div>
-    <form id="ms-ai-form">
-      <input id="ms-ai-input" type="text" placeholder="Pergunta sobre salário, noites, extras..." autocomplete="off">
-      <button type="submit" class="primary" style="margin:0;padding:0 13px;border-radius:10px;font-size:13px">Enviar</button>
-    </form>
-  `;
+      <div id="aiMsgList" style="padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;max-height:320px;font-size:13px;line-height:1.55">
+        ${aiMessages.map(m => `
+          <div style="align-self:${m.role === 'user' ? 'flex-end' : 'flex-start'};max-width:88%;padding:9px 12px;border-radius:14px;background:${m.role === 'user' ? 'var(--primary,#123d70)' : 'var(--bg,#eaf1f8)'};color:${m.role === 'user' ? '#fff' : 'var(--ink,#1a3149)'}">
+            ${m.role === 'user' ? escapeHtml(m.text) : m.text}
+          </div>`).join('')}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px">
+        ${aiFollowUps.map(chip => `<button type="button" data-ai-chip="${escapeHtml(chip)}" style="border:1px solid var(--line,#dce4ee);background:var(--bg,#eaf1f8);color:var(--ink,#1a3149);border-radius:999px;padding:4px 9px;font-size:11px;cursor:pointer">${escapeHtml(chip)}</button>`).join('')}
+      </div>
+      <form id="aiChatForm" style="display:flex;gap:6px;padding:10px;border-top:1px solid var(--line,#dce4ee)">
+        <input id="aiInput" type="text" placeholder="Pergunta ou simula..." required style="flex:1;margin:0;padding:9px 11px;border-radius:10px;border:1px solid var(--line,#dce4ee);font-size:13px">
+        <button type="submit" class="primary" style="margin:0;padding:9px 13px;width:auto">Enviar</button>
+      </form>
+    </div>`;
 
-  panel.querySelector('#ms-ai-close').onclick = () => {
-    aiChatOpen = false;
-    renderAiAssistant();
-  };
+  const clearBtn = $('#clearAiChat');
+  if (clearBtn) clearBtn.onclick = resetAiChat;
 
-  panel.querySelector('#ms-ai-clear').onclick = () => {
-    resetAiChat();
-  };
+  const closeBtn = $('#closeAiChat');
+  if (closeBtn) closeBtn.onclick = () => { aiChatOpen = false; renderAiAssistant(); };
 
-  panel.querySelectorAll('[data-ai-nav]').forEach(btn => {
-    btn.onclick = () => {
-      const targetTab = btn.getAttribute('data-ai-nav');
-      aiChatOpen = false;
-      renderAiAssistant();
-      goPage(targetTab);
-    };
-  });
-
-  panel.querySelectorAll('[data-ai-set-month]').forEach(btn => {
-    btn.onclick = () => {
-      const ym = btn.getAttribute('data-ai-set-month') || '';
-      const [yy, mm] = ym.split('-').map(Number);
-      if (yy && mm) {
+  root.querySelectorAll('[data-ai-set-month]').forEach(mBtn => {
+    mBtn.onclick = () => {
+      const [yy, mm] = String(mBtn.dataset.aiSetMonth || '').split('-').map(Number);
+      if (yy > 2000 && mm >= 1 && mm <= 12) {
         month = new Date(yy, mm - 1, 1);
         render();
-        const reply = answerCalculationQuestion(`resumo de ${new Date(yy, mm - 1, 1).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })}`);
-        aiMessages.push({ role: 'bot', text: reply });
-        saveAiSession();
-        renderAiAssistant();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     };
   });
 
-  panel.querySelectorAll('.ms-ai-chip').forEach(ch => {
-    ch.onclick = () => submitAiQuestion(ch.getAttribute('data-ai-q') || '');
+  root.querySelectorAll('[data-ai-nav]').forEach(navBtn => {
+    navBtn.onclick = () => {
+      const dest = navBtn.dataset.aiNav;
+      if (['salary', 'calendar', 'simulator', 'bank', 'vacations', 'annual', 'compare', 'settings'].includes(dest)) {
+        tab = dest;
+        aiChatOpen = false;
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
   });
 
-  panel.querySelector('#ms-ai-form').onsubmit = ev => {
-    ev.preventDefault();
-    const inp = panel.querySelector('#ms-ai-input');
-    const val = (inp?.value || '').trim();
-    if (!val) return;
-    inp.value = '';
-    submitAiQuestion(val);
-  };
+  const list = $('#aiMsgList');
+  if (list) list.scrollTop = list.scrollHeight;
 
-  const listEl = panel.querySelector('#ms-ai-messages');
-  if (listEl) listEl.scrollTop = listEl.scrollHeight;
+  root.querySelectorAll('[data-ai-chip]').forEach(b => {
+    b.onclick = () => {
+      const q = b.dataset.aiChip;
+      aiMessages.push({ role: 'user', text: q });
+      aiMessages.push({ role: 'bot', text: answerCalculationQuestion(q) });
+      renderAiAssistant();
+    };
+  });
+
+  const form = $('#aiChatForm');
+  if (form) {
+    form.onsubmit = ev => {
+      ev.preventDefault();
+      const inp = $('#aiInput');
+      const text = (inp?.value || '').trim();
+      if (!text) return;
+      aiMessages.push({ role: 'user', text });
+      aiMessages.push({ role: 'bot', text: answerCalculationQuestion(text) });
+      renderAiAssistant();
+    };
+  }
 }
 
-function submitAiQuestion(text) {
-  const clean = String(text || '').trim();
-  if (!clean) return;
-  aiMessages.push({ role: 'user', text: clean });
-  const answer = answerCalculationQuestion(clean);
-  aiMessages.push({ role: 'bot', text: answer });
-  saveAiSession();
-  renderAiAssistant();
+function showDay(k) {
+  const d = new Date(k + 'T12:00:00'), sh = schedule(d), expected = rest(d) ? 'Folga' : sh ? clock(sh.start) : 'Sem horário';
+  const box = document.createElement('div');
+  box.className = 'modal';
+  document.body.append(box);
+  let editing = -1;
+
+  function labelEntry(e) {
+    if (e.status === 'FHD') return 'FHD · ' + (e.fhdStart && e.fhdEnd ? e.fhdStart + '–' + e.fhdEnd : 'entrada ' + (e.arrival || '?'));
+    if (e.status === 'Falta') {
+      if (e.absenceScope === 'Horas') return 'Falta · ' + (e.absenceDuration || '?') + ' h';
+      const mode = e.absenceFullMode === 'Jornada de trabalho' ? 'Jornada de trabalho' : 'Dia civil';
+      return 'Falta · Dia completo (' + mode + ')';
+    }
+    if (e.status === 'Falta com retribuição') return 'Falta com retribuição · ' + (e.absenceScope === 'Horas' ? (e.absenceDuration || '?') + ' h' : 'dia completo');
+    if (e.status === 'Trabalho suplementar') return 'Trabalho suplementar · ' + (e.extraStart || '?') + ' · ' + (e.duration || '?') + ' h';
+    return e.status;
+  }
+
+  function list() {
+    const entries = dayEntries(k);
+    return entries.length
+      ? entries.map((e, i) => `<div class="row" style="flex-wrap:wrap;align-items:center;gap:8px"><span style="min-width:0;overflow-wrap:anywhere">${escapeHtml(labelEntry(e))}${e.note ? `<small style="display:block;opacity:.75">${escapeHtml(e.note)}</small>` : ''}</span><span><button type="button" data-edit="${i}" class="ms-day-edit-btn">✎ Editar</button> <button type="button" data-remove="${i}" class="ms-day-del-btn">✕ Eliminar</button></span></div>`).join('')
+      : '<p>Sem ocorrências registadas.</p>';
+  }
+
+  function draw(form = false) {
+    const entries = dayEntries(k), e = editing >= 0 ? entries[editing] || {} : {};
+    box.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><h2>${d.toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })}</h2><p>Entrada prevista: ${expected}</p><h3>Registos do dia</h3>${list()}${form ? `<form id="dayForm"><label>Tipo de registo</label><select id="status" name="status">${['Falta', 'Falta com retribuição', 'Férias', 'FHD', 'Trabalho suplementar'].map(x => `<option ${x === e.status ? 'selected' : ''}>${x}</option>`).join('')}</select><div id="absenceBox"><label>Período da falta</label><select name="absenceScope" id="absenceScope"><option value="Dia completo" ${e.absenceScope !== 'Horas' ? 'selected' : ''}>Dia completo</option><option value="Horas" ${e.absenceScope === 'Horas' ? 'selected' : ''}>Horas</option></select><div id="absenceFullModeWrap"><label>Tipo de dia completo</label><select name="absenceFullMode" id="absenceFullMode"><option value="Dia civil" ${e.absenceFullMode !== 'Jornada de trabalho' ? 'selected' : ''}>Dia civil</option><option value="Jornada de trabalho" ${e.absenceFullMode === 'Jornada de trabalho' ? 'selected' : ''}>Jornada de trabalho</option></select></div><div id="absenceHoursWrap"><label>Hora de início da falta</label><input type="time" name="absenceStart" value="${escapeHtml(e.absenceStart || (!rest(d) && sh ? clock(sh.start) : ''))}"><label>Duração da falta (horas)</label><input name="absenceDuration" inputmode="decimal" value="${escapeHtml(e.absenceDuration || '1')}"></div></div><div id="paidAbsence"><label>Período da falta</label><select name="paidAbsenceScope" id="paidAbsenceScope"><option ${e.absenceScope !== 'Horas' ? 'selected' : ''}>Dia completo</option><option ${e.absenceScope === 'Horas' ? 'selected' : ''}>Horas</option></select><div id="paidHours"><label>Hora de início da falta</label><input type="time" name="paidAbsenceStart" value="${escapeHtml(e.absenceStart || (!rest(d) && sh ? clock(sh.start) : ''))}"><label>Duração da falta (horas)</label><input name="paidAbsenceDuration" inputmode="decimal" value="${escapeHtml(e.absenceDuration || '1')}"></div></div><div id="fhd"><label>Início das horas FHD</label><input type="time" name="fhdStart" value="${escapeHtml(e.fhdStart || (!rest(d) && sh ? clock(sh.start) : ''))}"><label>Fim das horas FHD</label><input type="time" name="fhdEnd" value="${escapeHtml(e.fhdEnd || e.arrival || '00:00')}"></div><div id="extra"><label>Hora de início</label><input type="time" name="extraStart" value="${escapeHtml(e.extraStart || '23:00')}"><label>Duração total de presença (horas)</label><input name="duration" inputmode="decimal" value="${escapeHtml(e.duration || '6,5')}"><label><input type="checkbox" name="breakPunch" ${e.breakPunch === true ? 'checked' : ''}> Descontar 30 minutos de pausa</label><label>Destino</label><select name="payment"><option ${e.payment !== 'Banco de horas' ? 'selected' : ''}>Receber dinheiro</option><option ${e.payment === 'Banco de horas' ? 'selected' : ''}>Banco de horas</option></select></div><label>Observações</label><textarea name="note" maxlength="500" rows="3" style="width:100%;border-radius:10px;padding:10px;resize:vertical">${escapeHtml(e.note || '')}</textarea><button class="primary" type="submit">Guardar registo</button><button class="secondary" type="button" id="back">Voltar</button></form>` : '<button class="primary" id="addEntry">+ Adicionar registo</button><button class="secondary" id="closeDay">Fechar</button>'}</div>`;
+
+    box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editing = Number(b.dataset.edit); draw(true); });
+    box.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => {
+      const i = Number(b.dataset.remove);
+      if (!confirm('Eliminar este registo?')) return;
+      const a = dayEntries(k).slice();
+      a.splice(i, 1);
+      if (a.length) state.days[k] = { entries: a };
+      else delete state.days[k];
+      save();
+      render();
+      draw(false);
+    });
+
+    if (!form) {
+      box.querySelector('#addEntry').onclick = () => { editing = -1; draw(true); };
+      box.querySelector('#closeDay').onclick = () => box.remove();
+      return;
+    }
+
+    const select = box.querySelector('#status');
+    function fields() {
+      const v = select.value;
+      const isFalta = v === 'Falta';
+      const absScopeVal = box.querySelector('#absenceScope').value;
+      box.querySelector('#absenceBox').classList.toggle('hidden', !isFalta);
+      box.querySelector('#absenceFullModeWrap').classList.toggle('hidden', !isFalta || absScopeVal !== 'Dia completo');
+      box.querySelector('#absenceHoursWrap').classList.toggle('hidden', !isFalta || absScopeVal !== 'Horas');
+      box.querySelector('#fhd').classList.toggle('hidden', v !== 'FHD');
+      box.querySelector('#paidAbsence').classList.toggle('hidden', v !== 'Falta com retribuição');
+      box.querySelector('#paidHours').classList.toggle('hidden', v !== 'Falta com retribuição' || box.querySelector('#paidAbsenceScope').value !== 'Horas');
+      box.querySelector('#extra').classList.toggle('hidden', v !== 'Trabalho suplementar');
+    }
+    select.onchange = fields;
+    box.querySelector('#absenceScope').onchange = fields;
+    box.querySelector('#paidAbsenceScope').onchange = fields;
+    fields();
+    box.querySelector('#back').onclick = () => draw(false);
+
+    box.querySelector('#dayForm').onsubmit = ev => {
+      ev.preventDefault();
+      const formEl = ev.target, a = Object.fromEntries(new FormData(formEl).entries());
+      a.breakPunch = formEl.querySelector('[name=breakPunch]').checked;
+
+      if (a.status === 'Falta') {
+        if (a.absenceScope === 'Horas') {
+          if (!Number.isFinite(hval(a.absenceStart)) || num(a.absenceDuration) <= 0 || num(a.absenceDuration) > 24) {
+            return alert('Indica hora de início e duração válidas.');
+          }
+          delete a.absenceFullMode;
+        } else {
+          a.absenceScope = 'Dia completo';
+          a.absenceFullMode = a.absenceFullMode === 'Jornada de trabalho' ? 'Jornada de trabalho' : 'Dia civil';
+          delete a.absenceStart;
+          delete a.absenceDuration;
+        }
+        delete a.paidAbsenceScope;
+        delete a.paidAbsenceStart;
+        delete a.paidAbsenceDuration;
+      } else if (a.status === 'Falta com retribuição') {
+        a.absenceScope = a.paidAbsenceScope || 'Dia completo';
+        a.absenceStart = a.paidAbsenceStart;
+        a.absenceDuration = a.paidAbsenceDuration;
+        delete a.absenceFullMode;
+        delete a.paidAbsenceScope;
+        delete a.paidAbsenceStart;
+        delete a.paidAbsenceDuration;
+        if (a.absenceScope === 'Horas' && (!Number.isFinite(hval(a.absenceStart)) || num(a.absenceDuration) <= 0 || num(a.absenceDuration) > 24)) {
+          return alert('Indica hora de início e duração válidas.');
+        }
+      } else {
+        delete a.absenceScope;
+        delete a.absenceFullMode;
+        delete a.absenceStart;
+        delete a.absenceDuration;
+        delete a.paidAbsenceScope;
+        delete a.paidAbsenceStart;
+        delete a.paidAbsenceDuration;
+      }
+
+      if (a.status === 'FHD') {
+        if (!Number.isFinite(hval(a.fhdStart)) || !Number.isFinite(hval(a.fhdEnd))) return alert('Indica o início e fim do FHD');
+        const start = hval(a.fhdStart), end = hval(a.fhdEnd), sh0 = schedule(d);
+        if (!sh0 || rest(d)) return alert('Não existe turno previsto neste dia.');
+        let from = start, to = end;
+        if (sh0.start >= 19 && from < 12) from += 24;
+        if (sh0.start >= 19 && to < 12) to += 24;
+        if (to <= from) to += 24;
+        if (from < sh0.start - 1e-8 || to > sh0.end + 1e-8) return alert('O FHD deve ficar dentro do horário previsto.');
+        const other = dayEntries(k).filter((x, i) => i !== editing && x.status === 'FHD');
+        const windows = other.map(x => {
+          let u = hval(x.fhdStart), v = hval(x.fhdEnd);
+          if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
+          if (sh0.start >= 19 && u < 12) u += 24;
+          if (sh0.start >= 19 && v < 12) v += 24;
+          if (v <= u) v += 24;
+          return [u, v];
+        }).filter(Boolean);
+        if (windows.some(([u, v]) => from < v && to > u)) return alert('Os períodos FHD não podem sobrepor-se.');
+        const originalEntries = state.days[k];
+        const draft = dayEntries(k).slice();
+        if (editing >= 0) draft[editing] = a;
+        else draft.push(a);
+        state.days[k] = { entries: draft };
+        const newHours = fhdHours(d);
+        if (originalEntries === undefined) delete state.days[k];
+        else state.days[k] = originalEntries;
+        if (newHours - fhdHours(d) > fhdBalance() + 1e-8) return alert('Saldo insuficiente no banco de horas.');
+        delete a.arrival;
+      }
+      if (a.status === 'Trabalho suplementar' && (!Number.isFinite(hval(a.extraStart)) || num(a.duration) <= 0 || num(a.duration) > 24)) {
+        return alert('Indica hora e duração válidas');
+      }
+      const entries = dayEntries(k).slice();
+      if (!['Trabalho suplementar', 'FHD'].includes(a.status) && entries.some((x, i) => i !== editing && x.status !== 'Trabalho suplementar')) {
+        return alert('Já existe uma ocorrência de dia inteiro ou FHD. Edita ou elimina essa ocorrência primeiro.');
+      }
+      if ((a.status === 'Férias' || a.status === 'Falta') && entries.some((x, i) => i !== editing)) {
+        return alert('Férias e faltas são registos de dia inteiro. Elimina primeiro as outras ocorrências.');
+      }
+      if (entries.some((x, i) => i !== editing && ['Férias', 'Falta'].includes(x.status))) {
+        return alert('Este dia está marcado como férias ou falta.');
+      }
+      if (a.status === 'FHD' && entries.some((x, i) => i !== editing && ['Férias', 'Falta', 'Falta com retribuição'].includes(x.status))) {
+        return alert('FHD incompatível com uma falta ou férias neste dia.');
+      }
+      if (editing >= 0) entries[editing] = a;
+      else entries.push(a);
+      state.days[k] = { entries };
+      save();
+      render();
+      editing = -1;
+      draw(false);
+    };
+  }
+  box.onclick = ev => { if (ev.target === box) box.remove(); };
+  draw(false);
 }
 
-function applyInterfaceTheme() {
-  const validThemes = ['modern', 'dark', 'emerald', 'ocean', 'sunset', 'oled'];
-  const requested = state.settings.interfaceTheme || (state.settings.darkMode === 'true' ? 'dark' : 'modern');
-  const theme = validThemes.includes(requested) ? requested : 'modern';
-  state.settings.interfaceTheme = theme;
-  state.settings.darkMode = (theme === 'dark' || theme === 'oled') ? 'true' : 'false';
-
-  const root = document.documentElement;
-  root.classList.remove('theme-dark', 'theme-modern', 'theme-emerald', 'theme-ocean', 'theme-sunset', 'theme-oled');
-  root.classList.add('theme-' + theme);
-  if (theme === 'dark' || theme === 'oled') root.classList.add('theme-dark');
-  if (document.body) {
-    document.body.classList.remove('theme-dark', 'theme-modern', 'theme-emerald', 'theme-ocean', 'theme-sunset', 'theme-oled');
-    document.body.classList.add('theme-' + theme);
-    if (theme === 'dark' || theme === 'oled') document.body.classList.add('theme-dark');
+// Impacto líquido do suplementar: bruto extra - 11% Segurança Social - % efetiva de descontos de IRS no mês simulado.
+function simulateExtra() {
+  const day = $('#simDate').value, start = $('#simStart').value, duration = num($('#simDuration').value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(hval(start)) || duration <= 0 || duration > 24) {
+    $('#simResult').textContent = 'Indica uma data, hora e duração válidas (até 24 horas).';
+    return;
   }
-
-  const palettes = {
-    modern: {
-      bg: '#f2f5f9', card: '#ffffff', ink: '#12263a', muted: '#5a6b7c',
-      primary: '#0f4c81', soft: '#e8eff7', line: '#d8e2ec',
-      dangerBg: '#fdecec', dangerInk: '#a61b1b', dangerBd: '#f5c2c2'
-    },
-    dark: {
-      bg: '#0f1722', card: '#172232', ink: '#e6edf6', muted: '#94a3b8',
-      primary: '#2563eb', soft: '#1e2d42', line: '#29384d',
-      dangerBg: '#3a171d', dangerInk: '#fda4af', dangerBd: '#6b2430'
-    },
-    emerald: {
-      bg: '#eff7f4', card: '#ffffff', ink: '#102a24', muted: '#4f6d65',
-      primary: '#0f766e', soft: '#e2f1ec', line: '#cde3dc',
-      dangerBg: '#fdecec', dangerInk: '#a61b1b', dangerBd: '#f5c2c2'
-    },
-    ocean: {
-      bg: '#eef6fb', card: '#ffffff', ink: '#0f293d', muted: '#4d6b82',
-      primary: '#0369a1', soft: '#e0eff8', line: '#c7dfee',
-      dangerBg: '#fdecec', dangerInk: '#a61b1b', dangerBd: '#f5c2c2'
-    },
-    sunset: {
-      bg: '#fbf4ee', card: '#ffffff', ink: '#2d1e14', muted: '#755c4b',
-      primary: '#c2410c', soft: '#f7ebe2', line: '#ead6c7',
-      dangerBg: '#fdecec', dangerInk: '#a61b1b', dangerBd: '#f5c2c2'
-    },
-    oled: {
-      bg: '#05070a', card: '#0d1117', ink: '#f0f6fc', muted: '#8b949e',
-      primary: '#1f6feb', soft: '#161b22', line: '#21262d',
-      dangerBg: '#331118', dangerInk: '#ffa198', dangerBd: '#6e212a'
-    }
-  };
-
-  const p = palettes[theme] || palettes.modern;
-  for (const [k, v] of [
-    ['--bg', p.bg], ['--card', p.card], ['--ink', p.ink], ['--muted', p.muted],
-    ['--primary', p.primary], ['--soft', p.soft], ['--line', p.line]
-  ]) {
-    root.style.setProperty(k, v);
-  }
-
-  let st = document.getElementById('ms-theme-overrides');
-  if (!st) {
-    st = document.createElement('style');
-    st.id = 'ms-theme-overrides';
-    document.head.appendChild(st);
-  }
-
-  const isDark = theme === 'dark' || theme === 'oled';
-  st.textContent = `
-    body.theme-${theme} {
-      background: ${p.bg} !important;
-      color: ${p.ink} !important;
-    }
-    body.theme-${theme} .card,
-    body.theme-${theme} .sheet {
-      background: ${p.card} !important;
-      color: ${p.ink} !important;
-      border-color: ${p.line} !important;
-    }
-    body.theme-${theme} .muted,
-    body.theme-${theme} small {
-      color: ${p.muted} !important;
-    }
-    body.theme-${theme} input,
-    body.theme-${theme} select,
-    body.theme-${theme} textarea {
-      background: ${isDark ? '#101824' : '#ffffff'} !important;
-      color: ${p.ink} !important;
-      border-color: ${p.line} !important;
-    }
-    body.theme-${theme} button.secondary {
-      background: ${p.soft} !important;
-      color: ${p.ink} !important;
-      border-color: ${p.line} !important;
-    }
-    body.theme-${theme} button.secondary.ms-modern-blue-btn {
-      background: ${isDark ? '#1d4ed8' : '#123d70'} !important;
-      color: #ffffff !important;
-      border-color: transparent !important;
-    }
-    body.theme-${theme} .ms-danger-btn {
-      background: ${p.dangerBg} !important;
-      color: ${p.dangerInk} !important;
-      border: 1px solid ${p.dangerBd} !important;
-      border-radius: 10px;
-      padding: 8px 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    body.theme-${theme} .toggle button.active {
-      background: ${p.primary} !important;
-      color: #ffffff !important;
-    }
-    body.theme-${theme} .day.work {
-      background: ${isDark ? '#243244' : '#e3e7eb'} !important;
-      color: ${isDark ? '#e6edf6' : '#16304a'} !important;
-    }
-    body.theme-${theme} .day.rest {
-      background: ${isDark ? '#5c3d16' : '#ffc988'} !important;
-      color: ${isDark ? '#fde6c4' : '#3b2306'} !important;
-    }
-    body.theme-${theme} .day.holiday {
-      background: ${isDark ? '#594e16' : '#fff09c'} !important;
-      color: ${isDark ? '#fef08a' : '#3d3506'} !important;
-    }
-    body.theme-${theme} .day.absent {
-      background: ${isDark ? '#5e1d24' : '#ffabab'} !important;
-      color: ${isDark ? '#fecdd3' : '#470b12'} !important;
-    }
-    body.theme-${theme} .day.vacation {
-      background: ${isDark ? '#194d33' : '#b9ebc7'} !important;
-      color: ${isDark ? '#bbf7d0' : '#0b3b1e'} !important;
-    }
-    body.theme-${theme} .day.extra {
-      background: ${isDark ? '#1b3f6e' : '#a8ceff'} !important;
-      color: ${isDark ? '#bfdbfe' : '#0b2952'} !important;
-    }
-  `;
+  const d = new Date(day + 'T12:00:00');
+  if (Number.isNaN(d.getTime())) return;
+  const s = state.settings, div = shiftDivisor(s.shift);
+  const rate = (num(s.base) + num(s.seniority) * 42.81) * 12 / (div * 52);
+  const payment = $('#simPayment').value;
+  const result = supplement(d, { status: 'Trabalho suplementar', extraStart: start, duration: String(duration), breakPunch: $('#simPause').checked, payment }, rate);
+  const grossDelta = result.pay;
+  const monthSummary = calc(d.getFullYear(), d.getMonth() + 1);
+  const taxableMonthBase = Math.max(0, monthSummary.gross - monthSummary.subsidy - monthSummary.mealExemptPay);
+  const monthIrsRate = effectiveTaxRateFor(taxableMonthBase);
+  const ssDelta = grossDelta > 0 ? Math.round(grossDelta * 0.11 * 100) / 100 : 0;
+  const irsDelta = grossDelta > 0 ? Math.round(grossDelta * monthIrsRate * 100) / 100 : 0;
+  const netDelta = Math.max(0, Math.round((grossDelta - ssDelta - irsDelta) * 100) / 100);
+  const irsPctLabel = (monthIrsRate * 100).toFixed(1).replace('.', ',') + '%';
+  $('#simResult').innerHTML =
+    '<div class="row"><span>Tipo de dia</span><strong>' + (rest(d) ? 'Folga' : 'Trabalho') + '</strong></div>' +
+    row('Horas noturnas', result.night.toFixed(2) + ' h') +
+    row('Banco de horas', result.bank.toFixed(2) + ' h') +
+    row('Valor bruto adicional', eur(grossDelta)) +
+    row(`Impacto líquido aproximado (SS 11% + IRS ${irsPctLabel})`, eur(netDelta));
 }
 
-function render() {
-  applyInterfaceTheme();
-  syncSnowEffect();
-  const views = { home, calendar, salary, compare: compareShiftsView, bank: bankView, vacations: vacationsView, simulator: simulatorView, annual, feedback: feedbackView, settings, about: aboutView, share: shareView, install: installView, raise: raiseView };
-  if (!views[tab]) tab = 'home';
-  $('#view').innerHTML = views[tab]();
-  bindHeaderLogoMenu();
-  renderAiAssistant();
+function resetAll() {
+  if (!confirm('Repor toda a aplicação? Serão apagados os registos, histórico salarial, banco de horas, férias e definições. Esta ação não pode ser anulada.')) return;
+  const answer = prompt('Para confirmar a reposição total, escreve REPOR:');
+  if (answer !== 'REPOR') return;
+  localStorage.removeItem('meusalario_v1');
+  location.reload();
+}
 
-  document.querySelectorAll('[data-move]').forEach(b => b.onclick = () => {
-    month.setMonth(month.getMonth() + +b.dataset.move);
-    month.setDate(1);
+function resetMonth() {
+  const y = month.getFullYear(), m = month.getMonth() + 1, prefix = mk(y, m) + '-';
+  const count = Object.keys(state.days).filter(k => k.startsWith(prefix)).length;
+  const suggestions = num(state.suggestions[mk(y, m)]);
+  if (!count && !suggestions) {
+    alert('Este mês já não tem registos para eliminar.');
+    return;
+  }
+  if (!confirm(`Repor ${month.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })}?\n\nSerão eliminados ${count} registo(s) do calendário e ${suggestions} sugestão(ões) de melhoria deste mês. Esta ação não pode ser anulada.`)) return;
+  for (const k of Object.keys(state.days)) if (k.startsWith(prefix)) delete state.days[k];
+  delete state.suggestions[mk(y, m)];
+  save();
+  render();
+}
+
+function applyInterface() {
+  const theme = ['modern', 'dark', 'emerald', 'ocean', 'sunset', 'oled'].includes(state.settings.interfaceTheme) ? state.settings.interfaceTheme : 'modern';
+  document.documentElement.setAttribute('data-salary-interface', theme);
+  document.documentElement.removeAttribute('data-salary-layout');
+  let el = document.getElementById('astra-interface-style');
+  if (!el) {
+    el = document.createElement('style');
+    el.id = 'astra-interface-style';
+    document.head.appendChild(el);
+  }
+  el.textContent = `
+ :root{--bg:#eaf1f8;--card:#fff;--ink:#1a3149;--muted:#677c8e;--primary:#123d70;--hero2:#246caa;--line:#e9eef4;--radius:18px;--shadow:0 3px 14px #173f6c12}
+ body{background:var(--bg)!important;color:var(--ink)!important}main{color:var(--ink)!important;padding-bottom:76px!important}
+ .card{background:var(--card)!important;color:var(--ink)!important;border:1px solid var(--line)!important;border-radius:var(--radius)!important;box-shadow:var(--shadow)!important}
+ .hero{background:linear-gradient(125deg,var(--primary),var(--hero2))!important;color:#fff!important}.hero .muted{color:#e2eefb!important}
+ .muted,.hint{color:var(--muted)!important}.row{border-color:var(--line)!important}header{background:var(--primary)!important}
+ nav,#nav{display:none!important}
+ .primary{background:var(--primary)!important;color:#fff!important}
+ .secondary{background:var(--line)!important;color:var(--primary)!important}
+ html[data-salary-interface=modern] .ms-modern-blue-btn{background:var(--primary)!important;color:#ffffff!important;border-color:var(--primary)!important}
+ .ms-danger-btn{border:1px solid #c0392b;background:#fff1f0;color:#a52720;font-weight:700;cursor:pointer;padding:8px 10px;border-radius:8px}
+ .ms-day-edit-btn{background:#e2efff;color:#124a85;border:0;border-radius:9px;padding:8px 11px;font-weight:700;cursor:pointer}
+ .ms-day-del-btn{background:#ffe8e6;color:#a52a2a;border:0;border-radius:9px;padding:8px 11px;font-weight:700;cursor:pointer}
+ input,select,textarea{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+ .sheet{background:var(--card)!important;color:var(--ink)!important}
+ .day.work{background:#e3e7eb!important;color:#16304a!important}.day.rest{background:#ffc988!important;color:#16304a!important}
+ .day.holiday{background:#fff09c!important;color:#16304a!important}.day.absent{background:#ffabab!important;color:#16304a!important}
+ .day.vacation{background:#b9ebc7!important;color:#16304a!important}.day.extra{background:#a8ceff!important;color:#16304a!important}
+ html[data-salary-interface=dark]{--bg:#0b1420;--card:#172536;--ink:#e8f0fb;--muted:#b0c4db;--primary:#173e74;--hero2:#2867bd;--line:#30445b;--radius:18px;--shadow:none}
+ html[data-salary-interface=dark] .hero{background:linear-gradient(135deg,#142e59,#2867bd)!important}
+ html[data-salary-interface=dark] button,
+ html[data-salary-interface=dark] .primary,
+ html[data-salary-interface=dark] .secondary,
+ html[data-salary-interface=dark] .toggle button,
+ html[data-salary-interface=dark] .month button,
+ html[data-salary-interface=dark] [data-tab],
+ html[data-salary-interface=dark] [data-move],
+ html[data-salary-interface=dark] [data-mode],
+ html[data-salary-interface=dark] [data-menu-tab],
+ html[data-salary-interface=dark] [data-ai-nav],
+ html[data-salary-interface=dark] [data-ai-chip]{color:#ffffff!important}
+ html[data-salary-interface=dark] .ms-danger-btn,
+ html[data-salary-interface=dark] .ms-day-edit-btn,
+ html[data-salary-interface=dark] .ms-day-del-btn,
+ html[data-salary-interface=dark] #resetAll,
+ html[data-salary-interface=dark] #resetMonth,
+ html[data-salary-interface=dark] [data-delete-prev],
+ html[data-salary-interface=dark] [data-edit],
+ html[data-salary-interface=dark] [data-remove]{color:var(--bg)!important}
+ html[data-salary-interface=dark] .secondary,
+ html[data-salary-interface=dark] .toggle button:not(.active),
+ html[data-salary-interface=dark] .month button,
+ html[data-salary-interface=dark] [data-ai-chip]{background:#22364e!important;border-color:#3a5370!important}
+ html[data-salary-interface=dark] .toggle button.active{background:#2867bd!important;color:#ffffff!important}
+ html[data-salary-interface=dark] .day.work{background:#394758!important;color:#eaf1f8!important}
+ html[data-salary-interface=dark] .day.rest{background:#946330!important;color:white!important}
+ html[data-salary-interface=dark] .day.holiday{background:#a58b2f!important;color:white!important}
+ html[data-salary-interface=dark] .day.absent{background:#903e46!important;color:white!important}
+ html[data-salary-interface=dark] .day.vacation{background:#26754b!important;color:white!important}
+ html[data-salary-interface=dark] .day.extra{background:#275c9a!important;color:white!important}
+ html[data-salary-interface=emerald]{--bg:#e9f6f0;--card:#ffffff;--ink:#12382b;--muted:#52796b;--primary:#0f6b4e;--hero2:#1f9d74;--line:#d4ebe1;--radius:18px;--shadow:0 3px 14px #0f6b4e14}
+ html[data-salary-interface=ocean]{--bg:#e6f4f8;--card:#ffffff;--ink:#103547;--muted:#4d768a;--primary:#0b5e80;--hero2:#1992b8;--line:#d0e8f0;--radius:20px;--shadow:0 3px 14px #0b5e8014}
+ html[data-salary-interface=sunset]{--bg:#fbf3eb;--card:#ffffff;--ink:#3d2415;--muted:#87634d;--primary:#b84a1e;--hero2:#e07438;--line:#f0dfd1;--radius:18px;--shadow:0 3px 14px #b84a1e14}
+ html[data-salary-interface=oled]{--bg:#000000;--card:#111317;--ink:#f1f5f9;--muted:#94a3b8;--primary:#1d4ed8;--hero2:#3b82f6;--line:#232832;--radius:18px;--shadow:none}
+ html[data-salary-interface=oled] .day.work{background:#262b36!important;color:#f1f5f9!important}
+ html[data-salary-interface=oled] .day.rest{background:#8f5a24!important;color:#fff!important}
+ html[data-salary-interface=oled] .day.holiday{background:#9c8122!important;color:#fff!important}
+ html[data-salary-interface=oled] .day.absent{background:#8a303a!important;color:#fff!important}
+ html[data-salary-interface=oled] .day.vacation{background:#1d6b43!important;color:#fff!important}
+ html[data-salary-interface=oled] .day.extra{background:#1e4e8c!important;color:#fff!important}
+ `;
+}
+
+function about() {
+  const releases = [
+    {
+      version: APP_VERSION,
+      notes: [
+        ['Add', 'Simulador de aumento salarial com resultado estimado e diferença líquida.'],
+          ['Add', 'Atalho na página inicial ("Clique aqui para alterar o seu base!") quando o salário base é igual a 1000 €, direcionando para as Definições.'],
+        ['Add', 'Mini-popup temporário na parte inferior ao copiar o link com o logótipo da aplicação e indicação "Link copiado".'],
+        ['Improve', 'Na interface Dark Premium, cor do texto ajustada para a cor do fundo nos botões de repor aplicação/mês, eliminar no histórico salarial e editar/eliminar nos registos diários.'],
+        ['Improve', 'Removidos os atalhos de Messenger e Instagram do ecrã de partilha da aplicação e ajustados botões e aparências.']
+      ]
+    },
+    {
+      version: '11.3.7',
+      notes: [
+        ['Add', 'Na marcação de Falta com Dia completo no calendário, nova caixa para escolher entre Dia civil (00:00–24:00) e Jornada de trabalho (com cálculo por jornada nos turnos 3.º, 4.º e 5.º).'],
+        ['Add', 'Comparação direta de dois meses no chat do Assistente de Cálculos (ex.: "julho vs agosto" ou "diferença do mês passado para este"), médias e picos anuais, consulta de feriados da fábrica no mês e respostas sobre perfil ativo e regras da aplicação.'],
+        ['Add', 'Persistência do histórico do chat durante a sessão entre mudanças de ecrã, botão Limpar na conversa, atalhos para mudar o mês ativo e abrir o ecrã relevante e simulação de objetivos líquidos e horas/faltas.'],
+        ['Improve', 'Passo a passo do IRS na IA passa a incluir o salário base (e respetivas parcelas ativas), omitindo o subsídio de alimentação quando não há subsídio no período.'],
+        ['Improve', 'Detalhes do vencimento e Início passam a ocultar rubricas a zero (diuturnidades, subsídio de alimentação sem valor, prémio 4.º turno, noturnas suplementares, trabalho suplementar pago, sugestões, faltas e ajuste de turno).'],
+        ['Improve', 'Respostas do Assistente de Cálculos reestruturadas em português de Portugal de forma mais curta, direta e estruturada.']
+      ]
+    },
+    {
+      version: '11.2',
+      notes: [
+        ['Add', 'Novo 3° Turno (segunda a quinta das 23:00 às 06:00 e sexta das 23:00 às 08:30, divisor 37,5h) e nomenclatura atualizada para 1° Turno, 2° Turno, 3° Turno, 4° Turno e 5° Turno.'],
+        ['Improve', 'Subsídio de alimentação de 8,50 €/dia com 6,15 € isentos de IRS e 2,35 € tributados no IRS, além do comparador de turnos com resumo e vista detalhada.']
+      ]
+    },
+    {
+      version: '11.1',
+      notes: [
+        ['Improve', 'Separação automática do cálculo de IRS nas horas noturnas entre os dias 16 ao fim do mês anterior e os dias 1 a 15 do mês atual.'],
+        ['Improve', 'Detalhe do vencimento com discriminação das duas metades de noturnas e respetiva retenção de IRS.']
+      ]
+    },
+    {
+      version: '10.3',
+      notes: [
+        ['Add', 'Opção de subsídio de alimentação nas Definições (8,50 € por dia), com escolha de 1, 2, 3, 4 ou Todos os dias.'],
+        ['Add', 'Envio anónimo de sugestões de melhoria ligado diretamente ao Google Sheets.']
+      ]
+    },
+    {
+      version: '10.2',
+      notes: [
+        ['Improve', 'Banco de horas focado na entrada manual de horas (ex.: saldo inicial), com saídas geridas diretamente pelo FHD no calendário.']
+      ]
+    },
+    {
+      version: '10.1',
+      notes: [
+        ['Improve', 'Histórico salarial simplificado com opção expansível "+ Mais opções" (diuturnidades, turno, dependentes e estado civil).'],
+        ['Improve', 'Definições e Acerca da aplicação mantidos separados no menu.']
+      ]
+    },
+    {
+      version: '10.0',
+      notes: [
+        ['Add', 'Novo Turno Normal (segunda a sexta, sem subsídio de turno).'],
+        ['Add', 'Menu completo acessível ao clicar no logótipo em cima à esquerda.'],
+        ['Add', 'Separadores dedicados para Banco de Horas, Férias, Simulador de Trabalho Suplementar e Sugestões.'],
+        ['Add', 'Assistente IA integrado para esclarecer dúvidas sobre os cálculos da aplicação.']
+      ]
+    },
+    { version: '9.8', notes: [['Fix', 'Substituído o feriado da Sexta-feira Santa pela Segunda-feira de Páscoa no calendário da fábrica.'], ['Fix', 'Corrigida a contagem noturna nas transições entre férias e feriados, incluindo Natal e jornadas que atravessam a meia-noite.']] },
+    { version: '9.7', notes: [['Improve', 'Calendário com marcação diagonal de faltas remuneradas por horas e trabalho suplementar inferior a 3 horas.'], ['Improve', 'Duas ocorrências no mesmo dia com cores distintas.']] },
+    { version: '9.6', notes: [['Add', 'Seleção múltipla de faltas com retribuição por dia completo ou por horas.'], ['Add', 'Botão de reposição geral da aplicação com dupla confirmação.']] },
+    {
+      version: '9.5',
+      notes: [
+        ['Add', 'Contadores de visualizações totais e visitantes únicos com Google Analytics 4.'],
+        ['Add', 'Atualização diária automática das estatísticas.'],
+        ['Add', 'Consentimento para estatísticas de utilização.'],
+        ['Improve', 'Contadores posicionados acima do Histórico de versões.'],
+        ['Improve', 'Credenciais protegidas em GitHub Secrets.']
+      ]
+    }
+  ];
+  const releaseNotes = notes => notes.map(([type, text]) => `<p style="margin:8px 0"><b>${type}</b> - ${text}</p>`).join('');
+  return `<h1>Sobre a aplicação</h1><div class="card" style="text-align:center"><div style="display:flex;justify-content:center;align-items:center;min-height:56px">${appLogoMarkup(52)}</div><h2 style="margin:8px 0">Meu Salário</h2><b>Release ${APP_VERSION} · Horizon 🌅</b><p class="muted">Versão ${APP_VERSION}</p></div><div class="card">${row('Criado e desenvolvido por', 'Helder')}${row('Idealizado por', 'Pedro')}${row('Testado por', 'Mário')}${row('Plataformas', 'Android · iPhone · Web')}${row('Alojamento', 'GitHub Pages')}</div><div id="aboutAnalyticsCounters"></div><div class="card"><h2>Histórico de versões</h2><h3>Release atual · ${APP_VERSION}</h3>${releaseNotes(releases[0].notes)}<h3>Versões anteriores</h3>${releases.slice(1).map(r => `<details style="border-bottom:1px solid #dde5ee;padding:11px 0"><summary style="cursor:pointer;font-weight:700">Release ${r.version}</summary><div style="padding:8px 0 2px 10px">${r.notes.length ? releaseNotes(r.notes) : '<p>Notas desta versão ainda não registadas.</p>'}</div></details>`).join('')}</div><div class="card"><h2>Privacidade</h2><p>Os registos de salário, calendário e preferências são guardados localmente no navegador deste dispositivo. Não existe sincronização automática entre dispositivos.</p><p>Limpar os dados do navegador pode eliminar os registos. Utiliza a opção de exportação nas Definições para guardar uma cópia de segurança.</p><p>O código da aplicação é publicado no GitHub Pages; os registos pessoais guardados no navegador não são incluídos nessa publicação.</p></div>`;
+}
+
+function bindBankEvents() {
+  const bManual = $('#bankManualForm');
+  if (bManual) {
+    bManual.onsubmit = e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target).entries());
+      const hours = Number(f.hours);
+      if (!f.date || !Number.isFinite(hours) || hours <= 0 || hours > 999) return alert('Indica uma data e horas válidas.');
+      state.bankManual.push({ date: f.date, hours, note: f.note || '' });
+      save();
+      render();
+    };
+  }
+  document.querySelectorAll('[data-remove-manual]').forEach(b => b.onclick = () => {
+    if (!confirm('Eliminar esta adição manual?')) return;
+    const i = Number(b.dataset.removeManual);
+    const old = state.bankManual[i];
+    const balance = bankLedger().reduce((n, x) => n + x.hours, 0);
+    if (balance - num(old.hours) < -1e-8) return alert('Não podes eliminar esta adição: o banco de horas ficaria com saldo negativo.');
+    state.bankManual.splice(i, 1);
+    save();
     render();
   });
-  document.querySelectorAll('[data-tab]').forEach(el => {
-    el.onclick = () => goPage(el.dataset.tab);
-    if (el.getAttribute('role') === 'button') {
-      el.onkeydown = ev => {
-        if (ev.key === 'Enter' || ev.key === ' ') {
-          ev.preventDefault();
-          goPage(el.dataset.tab);
-        }
-      };
-    }
-  });
-  document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
-    const k = b.dataset.day;
-    if (multiSelect) {
-      if (selectedDays.has(k)) selectedDays.delete(k);
-      else selectedDays.add(k);
-      render();
-    } else {
-      dayModal(k);
-    }
-  });
+}
 
-  if (tab === 'compare') {
-    const selA = $('#compareShiftA');
-    const selB = $('#compareShiftB');
-    const detBtn = $('#toggleCompareDetails');
-    if (selA) selA.onchange = () => { compareShiftA = selA.value; render(); };
-    if (selB) selB.onchange = () => { compareShiftB = selB.value; render(); };
-    if (detBtn) detBtn.onclick = () => { compareDetailsOpen = !compareDetailsOpen; render(); };
-  }
+function salaryRaiseView(){
+ const p=profileForCalendarMonth(mk(month.getFullYear(),month.getMonth()+1));
+ return `${monthBar()}<h1>Simulador de aumento salarial</h1><div class="card"><label>Tipo de aumento</label><select id="raiseType"><option value="percent">Percentagem (%)</option><option value="euros">Valor em euros (€)</option></select><label>Valor</label><input id="raiseValue" inputmode="decimal" value="5"><button id="raiseCalculate" type="button" class="primary">Calcular</button><div id="raiseResult" aria-live="polite"></div></div>`;
+}
+function calculateRaise(){
+ const raw=$('#raiseValue').value.trim().replace(',','.');const value=Number(raw),type=$('#raiseType').value;
+ if(!raw||!Number.isFinite(value)||value<0||value>100000)return alert('Indica um aumento válido.');
+ const y=month.getFullYear(),m=month.getMonth()+1,ym=mk(y,m),base=num(profileForCalendarMonth(ym).base);
+ const newBase=type==='percent'?base*(1+value/100):base+value;
+ if(!(newBase>0)||newBase>1000000)return alert('Valor fora dos limites.');
+ const before=calc(y,m),original=state.settings,history=state.previousSalaries;let after;
+ try{state.settings={...original,base:String(newBase)};state.previousSalaries=history.map(x=>({...x,months:x.months.filter(v=>v!==ym)}));after=calc(y,m)}
+ finally{state.settings=original;state.previousSalaries=history}
+ $('#raiseResult').innerHTML='<div class="card" style="margin-top:16px;border:1px solid var(--line);background:var(--card)"><h2>Resultado estimado</h2>'+row('Novo salário base',eur(newBase))+row('Novo salário bruto',eur(after.gross))+row('Novo IRS',eur(after.irs))+row('Nova Segurança Social',eur(after.ss))+row('Novo salário líquido',eur(after.net))+'<div style="margin-top:12px;padding:13px;border-radius:12px;background:var(--bg);font-size:17px">'+row('Diferença líquida',fmtSignedEur(after.net-before.net))+'</div></div>';
+}
+function render() {
+  try {
+    applyInterface();
+    syncSnowEffect();
+    bindHeaderLogoMenu();
+    playHeaderSantaIntro();
+    const v = $('#view');
+    if (!v) return;
+    const views = {
+      home,
+      calendar,
+      salary,
+      compare: compareShiftsView,
+      bank: bankView,
+      vacations: vacationsView,
+      simulator: simulatorView,
+      annual,
+      feedback: feedbackView,
+      settings,
+      about,
+      share: shareView, install: installView, raise:salaryRaiseView
+    };
+    const viewFn = views[tab] || home;
+    v.innerHTML = viewFn();
 
-  if (tab === 'calendar') {
-    const mm = $('#multiMode');
-    if (mm) mm.onchange = () => { multiSelect = mm.checked; if (!multiSelect) selectedDays.clear(); render(); };
-    const ms = $('#multiStatus');
-    const syncMulti = () => {
-      const v = ms?.value;
-      const absBox = $('#multiAbsenceBox');
-      const absScope = $('#multiAbsenceScope');
-      const absFullWrap = $('#multiAbsenceFullModeWrap');
-      const absHoursWrap = $('#multiAbsenceHoursWrap');
-      const paidBox = $('#multiPaidFields');
-      const paidScope = $('#multiPaidScope');
-      const paidHours = $('#multiPaidHours');
-      const extraBox = $('#multiExtraFields');
-      if (absBox) absBox.style.display = v === 'Falta' ? 'block' : 'none';
-      if (absFullWrap) absFullWrap.style.display = absScope?.value === 'Dia completo' ? 'block' : 'none';
-      if (absHoursWrap) absHoursWrap.style.display = absScope?.value === 'Horas' ? 'block' : 'none';
-      if (paidBox) paidBox.style.display = v === 'Falta com retribuição' ? 'block' : 'none';
-      if (paidHours) paidHours.style.display = paidScope?.value === 'Horas' ? 'block' : 'none';
-      if (extraBox) extraBox.style.display = v === 'Trabalho suplementar' ? 'block' : 'none';
-    };
-    if (ms) {
-      ms.onchange = syncMulti;
-      $('#multiAbsenceScope')?.addEventListener('change', syncMulti);
-      $('#multiPaidScope')?.addEventListener('change', syncMulti);
-      syncMulti();
-    }
-    const clearBtn = $('#multiClear');
-    if (clearBtn) clearBtn.onclick = () => { selectedDays.clear(); render(); };
-    const applyBtn = $('#multiApply');
-    if (applyBtn) applyBtn.onclick = () => {
-      if (!selectedDays.size) { alert('Seleciona pelo menos um dia no calendário.'); return; }
-      const status = ms.value;
-      const details = status === 'Falta'
-        ? {
-            absenceScope: $('#multiAbsenceScope')?.value || 'Dia completo',
-            absenceFullMode: $('#multiAbsenceFullMode')?.value || 'Dia civil',
-            absenceStart: $('#multiAbsenceStart')?.value || '',
-            absenceDuration: $('#multiAbsenceDuration')?.value || '1'
-          }
-        : status === 'Falta com retribuição'
-          ? {
-              absenceScope: $('#multiPaidScope')?.value || 'Dia completo',
-              absenceStart: $('#multiPaidStart')?.value || '',
-              absenceDuration: $('#multiPaidDuration')?.value || '1'
-            }
-          : status === 'Trabalho suplementar'
-            ? {
-                extraStart: $('#multiExtraStart')?.value || '23:00',
-                duration: $('#multiExtraDuration')?.value || '4',
-                breakPunch: Boolean($('#multiExtraPause')?.checked),
-                payment: $('#multiExtraPayment')?.value || 'Receber dinheiro'
-              }
-            : {};
-      const res = applyDays(status, [...selectedDays].sort(), details);
-      if (!res.ok) { alert(res.msg); return; }
-      selectedDays.clear();
-      render();
-    };
-    const mBtn = $('#calendarMonthly'), yBtn = $('#calendarYearly');
-    if (mBtn) mBtn.onclick = () => { calendarAnnual = false; render(); };
-    if (yBtn) yBtn.onclick = () => { calendarAnnual = true; render(); };
-    const ym = mk(month.getFullYear(), month.getMonth() + 1);
-    const upd = d => {
-      state.suggestions[ym] = Math.max(0, Math.min(5, num(state.suggestions[ym]) + d));
-      save();
-      render();
-    };
-    if ($('#minus')) $('#minus').onclick = () => upd(-1);
-    if ($('#plus')) $('#plus').onclick = () => upd(1);
-    $('#resetMonth').onclick = () => {
-      if (!confirm('Apagar ocorrências e sugestões deste mês?')) return;
-      const prefix = ym + '-';
-      for (const k of Object.keys(state.days)) if (k.startsWith(prefix)) delete state.days[k];
-      delete state.suggestions[ym];
-      save();
-      render();
-    };
-  }
-
-  if (tab === 'vacations') {
-    const sel = $('#vacationAllowance');
-    if (sel) sel.onchange = () => {
-      state.vacationAllowance[month.getFullYear()] = sel.value;
-      save();
-      render();
-    };
-  }
-
-  if (tab === 'bank') {
-    const form = $('#bankManualForm');
-    if (form) form.onsubmit = e => {
-      e.preventDefault();
-      const fd = new FormData(form);
-      const date = String(fd.get('date') || '');
-      const hours = num(fd.get('hours'));
-      const note = String(fd.get('note') || '').trim();
-      if (!date || !(hours > 0)) return;
-      state.bankManual.push({ date, hours, note });
-      save();
-      render();
-    };
-    document.querySelectorAll('[data-remove-manual]').forEach(btn => btn.onclick = () => {
-      state.bankManual.splice(+btn.dataset.removeManual, 1);
-      save();
+    v.querySelectorAll('[data-move]').forEach(b => b.onclick = () => {
+      month = new Date(month.getFullYear(), month.getMonth() + Number(b.dataset.move), 1);
       render();
     });
-  }
-
-  if (tab === 'feedback') {
-    const form = $('#appFeedbackForm');
-    if (form) form.onsubmit = async e => {
-      e.preventDefault();
-      const fd = new FormData(form);
-      const payload = {
-        category: String(fd.get('category') || 'Outro'),
-        area: String(fd.get('area') || 'Geral'),
-        message: String(fd.get('message') || '').trim(),
-        appVersion: APP_VERSION,
-        date: new Date().toLocaleDateString('pt-PT')
+    v.querySelectorAll('[data-tab]').forEach(b => {
+      b.onclick = () => {
+        goPage(b.dataset.tab);
       };
-      if (!payload.message) return;
-
-      const submitBtn = form.querySelector('button[type="submit"]');
-      const statusEl = $('#feedbackStatus');
-      if (submitBtn) submitBtn.disabled = true;
-      if (statusEl) statusEl.innerHTML = '<small class="muted">A enviar sugestão...</small>';
-
-      let sentRemote = false;
-      if (FEEDBACK_ENDPOINT && FEEDBACK_ENDPOINT.startsWith('https://')) {
-        try {
-          await fetch(FEEDBACK_ENDPOINT, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(payload)
-          });
-          sentRemote = true;
-        } catch {}
+      if (b.hasAttribute('tabindex')) {
+        b.onkeydown = ev => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            goPage(b.dataset.tab);
+          }
+        };
       }
-
-      state.appFeedback.push(payload);
-      save();
-      render();
-      const nextStatus = $('#feedbackStatus');
-      if (nextStatus) {
-        nextStatus.innerHTML = sentRemote
-          ? '<p style="color:#0f6b4e;font-weight:600">Sugestão enviada com sucesso. Obrigado por ajudar a melhorar a aplicação!</p>'
-          : '<p style="color:#0f4c81;font-weight:600">Sugestão guardada localmente neste dispositivo.</p>';
+    });
+    v.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+      if (multiSelect && tab === 'calendar') {
+        const k = b.dataset.day;
+        if (selectedDays.has(k)) selectedDays.delete(k);
+        else selectedDays.add(k);
+        render();
+      } else {
+        showDay(b.dataset.day);
       }
-    };
-  }
+    });
 
-  if (tab === 'simulator') {
-    $('#simulate').onclick = () => {
-      const dVal = $('#simDate').value || key(new Date(month.getFullYear(), month.getMonth(), 1));
-      const d = new Date(dVal + 'T12:00:00');
-      const start = $('#simStart').value, duration = $('#simDuration').value, breakPunch = $('#simPause').checked, payment = $('#simPayment').value;
-      const p = profileAt(d), div = shiftDivisor(p.shift);
-      const rate = (num(p.base) + num(p.seniority) * 42.81) * 12 / (div * 52);
-      const previous = state.settings;
-      state.settings = p;
-      let x;
-      try {
-        x = supplement(d, { status: 'Trabalho suplementar', extraStart: start, duration, breakPunch, payment }, rate);
-      } finally {
-        state.settings = previous;
-      }
-      $('#simResult').innerHTML = `<div class="card">${row('Dia', rest(d) ? 'Descanso semanal / folga' : 'Dia útil')}${row('Pagamento estimado', eur(x.pay))}${row('Banco de horas gerado', x.bank.toFixed(2) + ' h')}${row('Horas noturnas', x.night.toFixed(2) + ' h')}</div>`;
-    };
-  }
-
-  if (tab === 'annual') {
-    document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { annualMode = b.dataset.mode; render(); });
-  }
-
-  if (tab === 'settings') {
-    const ySel = $('#youth'), yFields = $('#youthFields');
-    const syncYouth = () => yFields.style.display = ySel.value === 'true' ? 'block' : 'none';
-    ySel.onchange = syncYouth;
-    syncYouth();
-
-    const mealSel = $('#mealAllowance'), mealDaysWrap = $('#mealDaysWrap');
-    const syncMeal = () => mealDaysWrap.classList.toggle('hidden', mealSel.value !== 'true');
-    if (mealSel && mealDaysWrap) {
-      mealSel.onchange = syncMeal;
-      syncMeal();
+    if(tab==='install'){
+ const button=$('#installPageButton');if(button)button.onclick=async()=>{
+  if(installPromptEvent){const e=installPromptEvent;installPromptEvent=null;await e.prompt();}
+  else alert('Usa o menu do navegador para adicionar a aplicação ao ecrã principal.');
+ };
+}
+if (tab === 'share') {
+      const a = $('#shareNative'), b = $('#copyLink');
+      if (a) a.onclick = shareNative;
+      if (b) b.onclick = copyLink;
+    }
+    if (tab === 'compare') {
+      const selA = $('#compareShiftA');
+      const selB = $('#compareShiftB');
+      const btnDetails = $('#toggleCompareDetails');
+      if (selA) selA.onchange = e => { compareShiftA = e.target.value; render(); };
+      if (selB) selB.onchange = e => { compareShiftB = e.target.value; render(); };
+      if (btnDetails) btnDetails.onclick = () => { compareDetailsOpen = !compareDetailsOpen; render(); };
     }
 
-    const themeSel = $('#interfaceTheme');
-    if (themeSel) themeSel.onchange = () => {
-      state.settings.interfaceTheme = themeSel.value;
-      state.settings.darkMode = (themeSel.value === 'dark' || themeSel.value === 'oled') ? 'true' : 'false';
-      save();
-      applyInterfaceTheme();
-    };
+    if(tab==='raise'){const b=$('#raiseCalculate');if(b)b.onclick=calculateRaise;}
+      if (tab === 'simulator') {
+      const sim = $('#simulate');
+      if (sim) sim.onclick = simulateExtra;
+    }
 
-    const snowChk = $('#settingsForm input[name="snowEffect"]');
-    if (snowChk) snowChk.onchange = () => {
-      state.settings.snowEffect = snowChk.checked ? 'true' : 'false';
-      save();
-      syncSnowEffect();
-    };
+    if (tab === 'bank') {
+      bindBankEvents();
+    }
 
-    $('#settingsForm').onsubmit = e => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const nextTheme = String(fd.get('interfaceTheme') || state.settings.interfaceTheme || 'modern');
-      const nextSnow = fd.get('snowEffect') === 'true' ? 'true' : 'false';
-      state.settings = {
-        ...state.settings,
-        base: String(num(fd.get('base')) || 1000),
-        seniority: String(fd.get('seniority') ?? '0'),
-        shift: VALID_SHIFTS.includes(+fd.get('shift')) ? String(+fd.get('shift')) : '1',
-        mealAllowance: fd.get('mealAllowance') === 'true' ? 'true' : 'false',
-        mealAllowanceDays: ['1', '2', '3', '4', 'all'].includes(String(fd.get('mealAllowanceDays'))) ? String(fd.get('mealAllowanceDays')) : 'all',
-        marital: String(fd.get('marital') ?? '0'),
-        depend: String(fd.get('depend') ?? '0'),
-        youth: String(fd.get('youth') ?? 'false'),
-        youthYear: String(fd.get('youthYear') ?? '1'),
-        interfaceTheme: nextTheme,
-        darkMode: (nextTheme === 'dark' || nextTheme === 'oled') ? 'true' : 'false',
-        snowEffect: nextSnow
-      };
-      save();
-      render();
-      alert('Definições guardadas.');
-    };
-
-    const toggleExtraBtn = $('#togglePrevExtra');
-    if (toggleExtraBtn) toggleExtraBtn.onclick = () => {
-      prevExtraOpen = !prevExtraOpen;
-      render();
-    };
-
-    const prevForm = $('#prevSalaryForm');
-    if (prevForm) prevForm.onsubmit = e => {
-      e.preventDefault();
-      const fd = new FormData(prevForm);
-      const chosenMonths = [...prevForm.querySelectorAll('input[name="prevMonths"]:checked')].map(i => i.value);
-      const extraOpts = prevExtraOpen
-        ? { marital: String(fd.get('marital') ?? ''), depend: String(fd.get('depend') ?? '') }
-        : {};
-      const res = addPreviousSalary(
-        fd.get('base'),
-        prevExtraOpen ? fd.get('shift') : state.settings.shift,
-        prevExtraOpen ? fd.get('seniority') : state.settings.seniority,
-        chosenMonths,
-        extraOpts
-      );
-      if (!res.ok) {
-        alert(res.msg);
-        return;
-      }
-      prevExtraOpen = false;
-      render();
-    };
-
-    document.querySelectorAll('[data-delete-prev]').forEach(btn => {
-      btn.onclick = () => {
-        const idx = +btn.dataset.deletePrev;
-        if (!Array.isArray(state.previousSalaries) || !state.previousSalaries[idx]) return;
-        state.previousSalaries.splice(idx, 1);
+    if (tab === 'vacations') {
+      const vac = $('#vacationAllowance');
+      if (vac) vac.onchange = e => {
+        state.vacationAllowance[month.getFullYear()] = Number(e.target.value);
         save();
         render();
       };
-    });
+    }
 
-    $('#export').onclick = () => {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
-      a.download = 'meu-salario.json';
-      a.click();
-    };
-    $('#import').onchange = e => {
-      const f = e.target.files[0];
-      if (!f) return;
-      const r = new FileReader();
-      r.onload = () => {
-        try {
-          const parsed = JSON.parse(r.result);
-          if (!parsed || typeof parsed !== 'object') throw new Error('JSON inválido');
-          state = {
-            ...parsed,
-            settings: { ...state.settings, ...(parsed.settings || {}) },
-            days: parsed.days || {},
-            suggestions: parsed.suggestions || {},
-            previousSalaries: Array.isArray(parsed.previousSalaries) ? parsed.previousSalaries : [],
-            bankUsage: Array.isArray(parsed.bankUsage) ? parsed.bankUsage : [],
-            bankManual: Array.isArray(parsed.bankManual) ? parsed.bankManual : [],
-            vacationAllowance: parsed.vacationAllowance || {},
-            appFeedback: Array.isArray(parsed.appFeedback) ? parsed.appFeedback : []
+    if (tab === 'feedback') {
+      const fbForm = $('#appFeedbackForm');
+      if (fbForm) {
+        fbForm.onsubmit = async ev => {
+          ev.preventDefault();
+          const data = Object.fromEntries(new FormData(ev.target).entries());
+          const msg = (data.message || '').trim();
+          if (!msg) return;
+          const submitBtn = ev.target.querySelector('button[type="submit"]');
+          if (submitBtn) submitBtn.disabled = true;
+          const entry = {
+            date: new Date().toLocaleDateString('pt-PT'),
+            category: data.category || 'Outro',
+            area: data.area || 'Geral',
+            message: msg,
+            sentRemote: false
           };
-          normalizePreviousSalaries();
+          if (FEEDBACK_ENDPOINT) {
+            try {
+              await fetch(FEEDBACK_ENDPOINT, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ ...entry, appVersion: APP_VERSION })
+              });
+              entry.sentRemote = true;
+            } catch {}
+          }
+          state.appFeedback.push(entry);
           save();
           render();
-          alert('Registos importados.');
-        } catch {
-          alert('Ficheiro JSON inválido.');
-        }
-      };
-      r.readAsText(f);
-    };
-    $('#resetAll').onclick = () => {
-      if (!confirm('Repor toda a aplicação para os valores iniciais?')) return;
-      localStorage.removeItem('meusalario_v1');
-      location.reload();
-    };
-  }
-
-  if (tab === 'share') {
-    if ($('#copyLink')) $('#copyLink').onclick = copyLink;
-    if ($('#shareNative')) $('#shareNative').onclick = shareNative;
-  }
-
-  if (tab === 'install' && $('#installPageButton')) {
-    $('#installPageButton').onclick = () => runInstallPrompt();
-  }
-}
-
-function dayModal(k) {
-  const d = new Date(k + 'T12:00:00'), entries = dayEntries(k), p = profileAt(d);
-  const modal = document.createElement('div');
-  modal.className = 'modal';
-
-  const statusOpts = ['Normal', 'Falta', 'Falta com retribuição', 'Férias', 'FHD', 'Trabalho suplementar'];
-  const existingHtml = entries.map((e, idx) => {
-    const desc = e.status === 'Trabalho suplementar'
-      ? `${e.status} · ${e.extraStart || '23:00'} (${e.duration || '4'}h · ${e.payment || 'Receber dinheiro'})`
-      : e.status === 'Falta'
-        ? `${e.status} · ${e.absenceScope === 'Horas' ? `${e.absenceStart || ''} (${e.absenceDuration || 1}h)` : (e.absenceFullMode || 'Dia civil')}`
-        : e.status === 'Falta com retribuição'
-          ? `${e.status} · ${e.absenceScope === 'Horas' ? `${e.absenceStart || ''} (${e.absenceDuration || 1}h)` : 'Dia completo'}`
-          : e.status === 'FHD'
-            ? `${e.status} · ${e.fhdStart && e.fhdEnd ? `${e.fhdStart}–${e.fhdEnd}` : 'entrada ' + (e.arrival || '?')}`
-            : e.status;
-    return `<div class="row"><span>${escapeHtml(desc)}</span><button type="button" data-del-entry="${idx}" class="ms-danger-btn">Apagar</button></div>`;
-  }).join('');
-
-  modal.innerHTML = `<div class="sheet">
-    <h2>${d.toLocaleDateString('pt-PT', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}</h2>
-    <p class="muted">${rules?.holidays?.[k] ? 'Feriado: ' + escapeHtml(rules.holidays[k]) : rest(d) ? 'Descanso semanal / folga' : 'Dia útil · ' + escapeHtml(shiftLabel(p.shift))}</p>
-    ${existingHtml ? `<div style="margin-bottom:10px">${existingHtml}</div>` : ''}
-    <label>Registar / adicionar ocorrência</label>
-    <select id="dayStatus">
-      ${statusOpts.map(s => `<option>${s}</option>`).join('')}
-    </select>
-    <div id="boxFalta" style="display:none">
-      <label>Período da falta</label>
-      <select id="absScope"><option value="Dia completo">Dia completo</option><option value="Horas">Horas</option></select>
-      <div id="absFullWrap"><label>Tipo de dia completo</label><select id="absFullMode"><option value="Dia civil">Dia civil</option><option value="Jornada de trabalho">Jornada de trabalho</option></select></div>
-      <div id="absHoursWrap" style="display:none"><label>Hora de início</label><input id="absStart" type="time"><label>Duração (horas)</label><input id="absDur" inputmode="decimal" value="1"></div>
-    </div>
-    <div id="boxPaid" style="display:none">
-      <label>Período da falta com retribuição</label>
-      <select id="paidScope"><option>Dia completo</option><option>Horas</option></select>
-      <div id="paidHoursWrap" style="display:none"><label>Hora de início</label><input id="paidStart" type="time"><label>Duração (horas)</label><input id="paidDur" inputmode="decimal" value="1"></div>
-    </div>
-    <div id="boxFhd" style="display:none">
-      <label>Hora início FHD</label><input id="fhdStart" type="time" value="08:00">
-      <label>Hora fim FHD</label><input id="fhdEnd" type="time" value="16:00">
-    </div>
-    <div id="boxExtra" style="display:none">
-      <label>Hora de início</label><input id="extraStart" type="time" value="23:00">
-      <label>Duração total de presença (horas)</label><input id="extraDur" inputmode="decimal" value="4">
-      <label class="check"><input id="extraPause" type="checkbox"> Descontar 30 minutos de pausa</label>
-      <label>Destino</label><select id="extraPay"><option>Receber dinheiro</option><option>Banco de horas</option></select>
-    </div>
-    <button type="button" class="primary" id="saveDay">Guardar</button>
-    <button type="button" class="secondary" id="closeDay">Fechar</button>
-  </div>`;
-
-  document.body.appendChild(modal);
-  const close = () => modal.remove();
-  modal.onclick = ev => { if (ev.target === modal) close(); };
-  $('#closeDay').onclick = close;
-
-  const syncDayBoxes = () => {
-    const st = $('#dayStatus').value;
-    $('#boxFalta').style.display = st === 'Falta' ? 'block' : 'none';
-    $('#absFullWrap').style.display = $('#absScope').value === 'Dia completo' ? 'block' : 'none';
-    $('#absHoursWrap').style.display = $('#absScope').value === 'Horas' ? 'block' : 'none';
-    $('#boxPaid').style.display = st === 'Falta com retribuição' ? 'block' : 'none';
-    $('#paidHoursWrap').style.display = $('#paidScope').value === 'Horas' ? 'block' : 'none';
-    $('#boxFhd').style.display = st === 'FHD' ? 'block' : 'none';
-    $('#boxExtra').style.display = st === 'Trabalho suplementar' ? 'block' : 'none';
-  };
-  $('#dayStatus').onchange = syncDayBoxes;
-  $('#absScope').onchange = syncDayBoxes;
-  $('#paidScope').onchange = syncDayBoxes;
-  syncDayBoxes();
-
-  modal.querySelectorAll('[data-del-entry]').forEach(btn => {
-    btn.onclick = () => {
-      const nextEntries = dayEntries(k).filter((_, idx) => idx !== +btn.dataset.delEntry);
-      if (nextEntries.length) state.days[k] = { entries: nextEntries };
-      else delete state.days[k];
-      save();
-      close();
-      render();
-    };
-  });
-
-  $('#saveDay').onclick = () => {
-    const st = $('#dayStatus').value;
-    if (st === 'Normal') {
-      delete state.days[k];
-      save();
-      close();
-      render();
-      return;
-    }
-    const current = dayEntries(k);
-    if (st !== 'Trabalho suplementar' && current.some(e => e.status !== 'Trabalho suplementar')) {
-      alert('Já existe uma ocorrência base neste dia. Apaga-a primeiro se quiseres alterar.');
-      return;
-    }
-    let entry = { status: st };
-    if (st === 'Falta') {
-      entry = {
-        status: 'Falta',
-        absenceScope: $('#absScope').value,
-        absenceFullMode: $('#absFullMode').value,
-        absenceStart: $('#absStart').value,
-        absenceDuration: $('#absDur').value
-      };
-    } else if (st === 'Falta com retribuição') {
-      entry = {
-        status: 'Falta com retribuição',
-        absenceScope: $('#paidScope').value,
-        absenceStart: $('#paidStart').value,
-        absenceDuration: $('#paidDur').value
-      };
-    } else if (st === 'FHD') {
-      entry = {
-        status: 'FHD',
-        fhdStart: $('#fhdStart').value,
-        fhdEnd: $('#fhdEnd').value
-      };
-    } else if (st === 'Trabalho suplementar') {
-      entry = {
-        status: 'Trabalho suplementar',
-        extraStart: $('#extraStart').value,
-        duration: $('#extraDur').value,
-        breakPunch: $('#extraPause').checked,
-        payment: $('#extraPay').value
-      };
-    }
-    state.days[k] = { entries: [...current, entry] };
-    save();
-    close();
-    render();
-  };
-}
-
-function aboutView() {
-  return `<h1>Acerca da aplicação</h1>
-  <div class="card">
-    <h2>Meu Salário · v${escapeHtml(APP_VERSION)}</h2>
-    <p>Aplicação de simulação e acompanhamento salarial por turnos, horas noturnas, trabalho suplementar, banco de horas e férias.</p>
-    ${row('Idealizador', 'Pedro')}
-    ${row('Desenvolvimento', 'Hélder (Gundes)')}
-    ${row('Apoio e regras de horários', 'Mário')}
-  </div>`;
-}
-
-function raiseView() {
-  const currentBase = num(state.settings.base) || 1000;
-  return `${monthBar()}<h1>Simulador de aumento salarial</h1>
-  <div class="card">
-    <p>Simula um novo salário base e compara o impacto mensal no bruto, descontos e líquido.</p>
-    <label>Salário base atual (€)</label>
-    <input type="text" readonly value="${currentBase.toFixed(2)}">
-    <label>Novo salário base (€)</label>
-    <input id="raiseNewBase" type="text" inputmode="decimal" value="${(currentBase + 50).toFixed(2)}">
-    <button type="button" id="calcRaise" class="primary">Simular aumento</button>
-    <div id="raiseResult" aria-live="polite" style="margin-top:12px"></div>
-  </div>`;
-}
-
-(async function init() {
-  try {
-    const res = await fetch('rules.json', { cache: 'no-store' });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && typeof data === 'object') {
-        rules = {
-          ...DEFAULT_RULES,
-          ...data,
-          holidays: factoryHolidays(data.holidays)
+          const st = $('#feedbackStatus');
+          if (st) st.innerHTML = '<p style="color:#0f6b4e;font-weight:700">Obrigado! A tua sugestão foi registada com sucesso!</p>';
         };
       }
     }
-  } catch {}
-  if (!rules.holidays || !Object.keys(rules.holidays).length) {
-    rules = { ...rules, holidays: factoryHolidays({}) };
+
+    if (tab === 'calendar') {
+      const multi = $('#multiMode');
+      if (multi) multi.onchange = e => { multiSelect = e.target.checked; if (!multiSelect) selectedDays.clear(); render(); };
+      const clear = $('#multiClear');
+      if (clear) clear.onclick = () => { selectedDays.clear(); render(); };
+      const multiStatus = $('#multiStatus'), absScope = $('#multiAbsenceScope'), paidScope = $('#multiPaidScope');
+      const togglePaid = () => {
+        const stVal = multiStatus?.value;
+        const absBox = $('#multiAbsenceBox');
+        const absFullWrap = $('#multiAbsenceFullModeWrap');
+        const absHoursWrap = $('#multiAbsenceHoursWrap');
+        const paid = $('#multiPaidFields'), hours = $('#multiPaidHours'), extraBox = $('#multiExtraFields');
+        if (absBox) absBox.style.display = stVal === 'Falta' ? '' : 'none';
+        if (absFullWrap) absFullWrap.style.display = stVal === 'Falta' && absScope?.value === 'Dia completo' ? '' : 'none';
+        if (absHoursWrap) absHoursWrap.style.display = stVal === 'Falta' && absScope?.value === 'Horas' ? '' : 'none';
+        if (paid) paid.style.display = stVal === 'Falta com retribuição' ? '' : 'none';
+        if (hours) hours.style.display = stVal === 'Falta com retribuição' && paidScope?.value === 'Horas' ? '' : 'none';
+        if (extraBox) extraBox.style.display = stVal === 'Trabalho suplementar' ? '' : 'none';
+      };
+      if (multiStatus) multiStatus.onchange = togglePaid;
+      if (absScope) absScope.onchange = togglePaid;
+      if (paidScope) paidScope.onchange = togglePaid;
+      togglePaid();
+
+      const apply = $('#multiApply');
+      if (apply) apply.onclick = () => {
+        if (!selectedDays.size) return alert('Seleciona os dias primeiro.');
+        const status = $('#multiStatus').value;
+        const details = {};
+        if (status === 'Falta') {
+          details.absenceScope = absScope?.value || 'Dia completo';
+          if (details.absenceScope === 'Horas') {
+            details.absenceStart = $('#multiAbsenceStart').value;
+            details.absenceDuration = $('#multiAbsenceDuration').value;
+            if (!Number.isFinite(hval(details.absenceStart)) || num(details.absenceDuration) <= 0 || num(details.absenceDuration) > 24) {
+              return alert('Indica uma hora de início e uma duração válidas.');
+            }
+          } else {
+            details.absenceScope = 'Dia completo';
+            details.absenceFullMode = $('#multiAbsenceFullMode')?.value === 'Jornada de trabalho' ? 'Jornada de trabalho' : 'Dia civil';
+          }
+        } else if (status === 'Falta com retribuição') {
+          details.absenceScope = paidScope.value;
+          if (details.absenceScope === 'Horas') {
+            details.absenceStart = $('#multiPaidStart').value;
+            details.absenceDuration = $('#multiPaidDuration').value;
+            if (!Number.isFinite(hval(details.absenceStart)) || num(details.absenceDuration) <= 0 || num(details.absenceDuration) > 24) {
+              return alert('Indica uma hora de início e uma duração válidas.');
+            }
+          }
+        } else if (status === 'Trabalho suplementar') {
+          details.extraStart = $('#multiExtraStart').value;
+          details.duration = $('#multiExtraDuration').value;
+          details.breakPunch = Boolean($('#multiExtraPause')?.checked);
+          details.payment = $('#multiExtraPayment').value;
+          if (!Number.isFinite(hval(details.extraStart)) || num(details.duration) <= 0 || num(details.duration) > 24) {
+            return alert('Indica uma hora de início e uma duração válidas.');
+          }
+        }
+        const result = applyDays(status, [...selectedDays], details);
+        if (!result.ok) return alert(result.msg);
+        selectedDays.clear();
+        multiSelect = false;
+        render();
+      };
+
+      const mBtn = $('#calendarMonthly'), yBtn = $('#calendarYearly');
+      if (mBtn) mBtn.onclick = () => { calendarAnnual = false; render(); };
+      if (yBtn) yBtn.onclick = () => { calendarAnnual = true; render(); };
+
+      const rMonth = $('#resetMonth');
+      if (rMonth) rMonth.onclick = resetMonth;
+
+      const k = mk(month.getFullYear(), month.getMonth() + 1);
+      if (!calendarAnnual) {
+        const minus = $('#minus'), plus = $('#plus');
+        if (minus) minus.onclick = () => { state.suggestions[k] = Math.max(0, num(state.suggestions[k]) - 1); save(); render(); };
+        if (plus) plus.onclick = () => { state.suggestions[k] = Math.min(5, num(state.suggestions[k]) + 1); save(); render(); };
+      }
+    }
+
+    if (tab === 'annual') {
+      v.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { annualMode = b.dataset.mode; render(); });
+    }
+
+    if (tab === 'settings') {
+      const resetButton = $('#resetAll');
+      if (resetButton) resetButton.onclick = resetAll;
+
+      const toggleExtraBtn = $('#togglePrevExtra');
+      if (toggleExtraBtn) {
+        toggleExtraBtn.onclick = () => {
+          prevExtraOpen = !prevExtraOpen;
+          render();
+        };
+      }
+
+      const prevForm = $('#prevSalaryForm');
+      if (prevForm) {
+        prevForm.onsubmit = ev => {
+          ev.preventDefault();
+          const formData = new FormData(ev.target);
+          const chosenMonths = formData.getAll('prevMonths');
+          const res = addPreviousSalary(
+            formData.get('base'),
+            formData.get('shift') ?? state.settings.shift,
+            formData.get('seniority') ?? state.settings.seniority,
+            chosenMonths,
+            {
+              depend: formData.get('depend') ?? state.settings.depend,
+              marital: formData.get('marital') ?? state.settings.marital
+            }
+          );
+          if (!res.ok) return alert(res.msg);
+          prevExtraOpen = false;
+          render();
+        };
+      }
+      document.querySelectorAll('[data-delete-prev]').forEach(b => b.onclick = () => {
+        if (!confirm('Eliminar este registo de salário base anterior?')) return;
+        state.previousSalaries.splice(Number(b.dataset.deletePrev), 1);
+        save();
+        render();
+      });
+
+      const mealSel = $('#mealAllowance');
+      const toggleMealDays = () => {
+        const wrap = $('#mealDaysWrap');
+        if (wrap && mealSel) wrap.classList.toggle('hidden', mealSel.value !== 'true');
+      };
+      if (mealSel) mealSel.onchange = toggleMealDays;
+      toggleMealDays();
+
+      const update = () => {
+        const yf = $('#youthFields'), ySel = $('#youth');
+        if (yf && ySel) yf.classList.toggle('hidden', ySel.value !== 'true');
+      };
+      const ySel = $('#youth');
+      if (ySel) ySel.onchange = update;
+      update();
+
+      const themeSel = $('#interfaceTheme');
+      if (themeSel) {
+        themeSel.onchange = () => {
+          const nextTheme = ['modern', 'dark', 'emerald', 'ocean', 'sunset', 'oled'].includes(themeSel.value)
+            ? themeSel.value
+            : 'modern';
+          state.settings.interfaceTheme = nextTheme;
+          save();
+          applyInterface();
+        };
+      }
+
+      const snowBox = $('#settingsForm [name="snowEffect"]');
+      if (snowBox) {
+        snowBox.onchange = () => {
+          state.settings.snowEffect = snowBox.checked ? 'true' : 'false';
+          save();
+          syncSnowEffect();
+        };
+      }
+
+      const sForm = $('#settingsForm');
+      if (sForm) {
+        sForm.onsubmit = x => {
+          x.preventDefault();
+          const raw = Object.fromEntries(new FormData(x.target).entries());
+          raw.shift = VALID_SHIFTS.includes(+raw.shift) ? String(+raw.shift) : state.settings.shift;
+          raw.mealAllowance = raw.mealAllowance === 'true' ? 'true' : 'false';
+          if (!['1', '2', '3', '4', 'all'].includes(String(raw.mealAllowanceDays))) {
+            raw.mealAllowanceDays = 'all';
+          }
+          raw.snowEffect = x.target.querySelector('[name=snowEffect]')?.checked ? 'true' : 'false';
+          state.settings = { ...state.settings, ...raw };
+          save();
+          tab = 'home';
+          render();
+        };
+      }
+
+      const exp = $('#export');
+      if (exp) {
+        exp.onclick = () => {
+          const a = document.createElement('a');
+          const u = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+          a.href = u;
+          a.download = 'meusalario-backup.json';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(u), 2000);
+        };
+      }
+
+      const imp = $('#import');
+      if (imp) {
+        imp.onchange = async x => {
+          try {
+            const f = x.target.files[0];
+            if (!f) return;
+            const d = JSON.parse(await f.text());
+            if (!d.settings || !d.days) throw Error('Formato inválido');
+            state.settings = { ...state.settings, ...d.settings };
+            if (!['true', 'false'].includes(String(state.settings.snowEffect))) {
+              state.settings.snowEffect = 'true';
+            }
+            state.days = d.days;
+            state.suggestions = d.suggestions || {};
+            state.bankUsage = Array.isArray(d.bankUsage) ? d.bankUsage : [];
+            state.bankManual = Array.isArray(d.bankManual) ? d.bankManual : [];
+            state.vacationAllowance = d.vacationAllowance || {};
+            state.previousSalaries = Array.isArray(d.previousSalaries) ? d.previousSalaries : [];
+            state.appFeedback = Array.isArray(d.appFeedback) ? d.appFeedback : [];
+            normalizePreviousSalaries();
+            save();
+            render();
+            alert('Dados importados.');
+          } catch (e) {
+            alert('Erro: ' + e.message);
+          }
+        };
+      }
+    }
+
+    renderAiAssistant();
+  } catch (err) {
+    const v = $('#view');
+    if (v) v.innerHTML = `<div class="card"><h2>Aviso</h2><p>Ocorreu um erro ao renderizar: ${escapeHtml(err?.message || String(err))}</p><button type="button" class="primary" onclick="location.reload()">Recarregar</button></div>`;
   }
-  render();
-  playHeaderSantaIntro();
-})();
+}
+
+render();
+fetch('rules.json?v=5.5')
+  .then(r => { if (!r.ok) throw Error('Regras não encontradas'); return r.json(); })
+  .then(x => { rules = { ...DEFAULT_RULES, ...x, holidays: factoryHolidays(x.holidays) }; render(); })
+  .catch(() => { rules = { ...DEFAULT_RULES, holidays: factoryHolidays(DEFAULT_RULES.holidays) }; render(); });
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(console.warn);
+}
