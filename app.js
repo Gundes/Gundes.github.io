@@ -1177,10 +1177,64 @@ async function shareNative() {
   }
 }
 
-function installView(){
- const standalone=window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true;
- return `<h1>Instalar aplicação</h1><div class="card"><h2>📲 Meu Salário no telemóvel</h2>${standalone?'<p>A aplicação já está instalada neste dispositivo.</p>':`<p>Instala a aplicação para aceder diretamente pelo ecrã principal.</p><button type="button" id="installPageButton" class="primary">Instalar aplicação</button><h3>iPhone / iPad</h3><p>No Safari, toca em Partilhar e escolhe <b>Adicionar ao ecrã principal</b>.</p><h3>Android</h3><p>No Chrome, abre o menu ⋮ e escolhe <b>Instalar aplicação</b> ou <b>Adicionar ao ecrã principal</b>.</p>`}</div>`;
+let deferredInstallPrompt = null;
+let firstInstallModalShown = false;
+
+function isInstalledStandalone() {
+  return Boolean(
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
 }
+
+async function triggerInstallFromMenu() {
+  if (isInstalledStandalone()) {
+    alert('A aplicação já está instalada.');
+    return;
+  }
+  const promptEvt = deferredInstallPrompt;
+  if (!promptEvt) {
+    alert('A instalação automática não está disponível neste momento. Usa o menu do navegador para adicionar ao ecrã principal.');
+    return;
+  }
+  deferredInstallPrompt = null;
+  await promptEvt.prompt();
+  try {
+    await promptEvt.userChoice;
+  } catch {}
+}
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  if (firstInstallModalShown || isInstalledStandalone()) return;
+  firstInstallModalShown = true;
+  setTimeout(() => {
+    if (!deferredInstallPrompt || document.getElementById('ms-install')) return;
+    const box = document.createElement('div');
+    box.id = 'ms-install';
+    box.className = 'modal';
+    box.innerHTML = '<div class="sheet"><h2>Instalar Meu Salário?</h2><button id="ms-install-yes" class="primary">Instalar</button><button id="ms-install-no" class="secondary">Agora não</button></div>';
+    document.body.appendChild(box);
+    box.querySelector('#ms-install-no').onclick = () => box.remove();
+    box.querySelector('#ms-install-yes').onclick = async () => {
+      box.remove();
+      const promptEvt = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      if (promptEvt) {
+        await promptEvt.prompt();
+        try {
+          await promptEvt.userChoice;
+        } catch {}
+      }
+    };
+  }, 1000);
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  document.getElementById('ms-install')?.remove();
+});
 function shareView() {
   const message = encodeURIComponent('Experimenta o Meu Salário: ' + APP_LINK);
   const tile = (icon, title, subtitle, id, href) => href
@@ -1275,13 +1329,17 @@ function openMainMenu() {
   const closeBtn = overlay.querySelector('#closeLogoMenu');
   if (closeBtn) closeBtn.onclick = () => overlay.remove();
 
-  overlay.querySelectorAll('[data-menu-tab]').forEach(btn => {
-    btn.onclick = () => {
-      overlay.remove();
-      goPage(btn.dataset.menuTab);
-    };
-  });
-}
+overlay.querySelectorAll('[data-menu-tab]').forEach(btn => {
+  btn.onclick = () => {
+    const nextPage = btn.dataset.menuTab;
+    overlay.remove();
+    if (nextPage === 'install') {
+      triggerInstallFromMenu();
+      return;
+    }
+    goPage(nextPage);
+  };
+});
 
 function bindHeaderLogoMenu() {
   const h = document.querySelector('header');
@@ -3069,12 +3127,7 @@ function render() {
       }
     });
 
-    if(tab==='install'){
- const button=$('#installPageButton');if(button)button.onclick=async()=>{
-  if(installPromptEvent){const e=installPromptEvent;installPromptEvent=null;await e.prompt();}
-  else alert('Usa o menu do navegador para adicionar a aplicação ao ecrã principal.');
- };
-}
+
 if (tab === 'share') {
       const a = $('#shareNative'), b = $('#copyLink');
       if (a) a.onclick = shareNative;
