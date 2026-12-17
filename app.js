@@ -1121,7 +1121,7 @@ function showLinkCopiedToast() {
 }
 
 // Menu de navegação aberto ao clicar no logótipo em cima à esquerda / centro
-const APP_PAGES = new Set(['raise','home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share']);
+const APP_PAGES = new Set(['raise','home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share', 'install']);
 function goPage(next) {
   if (!APP_PAGES.has(next)) return;
   if (tab !== next) {
@@ -1177,10 +1177,95 @@ async function shareNative() {
   }
 }
 
-function installView(){
- const standalone=window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true;
- return `<h1>Instalar aplicação</h1><div class="card"><h2>📲 Meu Salário no telemóvel</h2>${standalone?'<p>A aplicação já está instalada neste dispositivo.</p>':`<p>Instala a aplicação para aceder diretamente pelo ecrã principal.</p><button type="button" id="installPageButton" class="primary">Instalar aplicação</button><h3>iPhone / iPad</h3><p>No Safari, toca em Partilhar e escolhe <b>Adicionar ao ecrã principal</b>.</p><h3>Android</h3><p>No Chrome, abre o menu ⋮ e escolhe <b>Instalar aplicação</b> ou <b>Adicionar ao ecrã principal</b>.</p>`}</div>`;
+const INSTALL_POPUP_SHOWN_KEY = 'meusalario_install_prompt_shown_v1';
+let installPromptEvent = null;
+let installPromptReady = false;
+const installPromptWaiters = new Set();
+
+function isStandaloneApp() {
+  return Boolean(window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true);
 }
+
+function hasShownInstallPopup() {
+  try {
+    return localStorage.getItem(INSTALL_POPUP_SHOWN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markInstallPopupShown() {
+  try {
+    localStorage.setItem(INSTALL_POPUP_SHOWN_KEY, '1');
+  } catch {}
+}
+
+function notifyInstallPromptReady() {
+  installPromptReady = true;
+  for (const resolve of [...installPromptWaiters]) {
+    installPromptWaiters.delete(resolve);
+    resolve(installPromptEvent);
+  }
+}
+
+function waitForInstallPrompt(timeoutMs = 1200) {
+  if (installPromptEvent) return Promise.resolve(installPromptEvent);
+  if (installPromptReady) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const timer = setTimeout(() => {
+      installPromptWaiters.delete(onReady);
+      resolve(installPromptEvent);
+    }, timeoutMs);
+    function onReady(evt) {
+      clearTimeout(timer);
+      resolve(evt || installPromptEvent);
+    }
+    installPromptWaiters.add(onReady);
+  });
+}
+
+async function triggerInstallPrompt(fromPageButton = false) {
+  if (isStandaloneApp()) {
+    if (fromPageButton) alert('A aplicação já está instalada neste dispositivo.');
+    return false;
+  }
+  const promptEvt = installPromptEvent || await waitForInstallPrompt(fromPageButton ? 1200 : 200);
+  if (!promptEvt) {
+    if (fromPageButton) {
+      alert('Usa o menu do navegador para adicionar a aplicação ao ecrã principal.');
+    }
+    return false;
+  }
+  installPromptEvent = null;
+  try {
+    await promptEvt.prompt();
+    await promptEvt.userChoice.catch(() => null);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function openFirstVisitInstallPopup() {
+  if (isStandaloneApp() || hasShownInstallPopup() || document.getElementById('ms-install')) return;
+  markInstallPopupShown();
+  const box = document.createElement('div');
+  box.id = 'ms-install';
+  box.className = 'modal';
+  box.innerHTML = '<div class="sheet"><h2>Instalar Meu Salário?</h2><button id="ms-install-yes" class="primary">Instalar</button><button id="ms-install-no" class="secondary">Agora não</button></div>';
+  document.body.appendChild(box);
+  box.querySelector('#ms-install-no').onclick = () => box.remove();
+  box.querySelector('#ms-install-yes').onclick = async () => {
+    box.remove();
+    await triggerInstallPrompt(false);
+  };
+}
+
+function installView() {
+  const standalone = isStandaloneApp();
+  return `<h1>Instalar aplicação</h1><div class="card"><h2>📲 Meu Salário no telemóvel</h2>${standalone ? '<p>A aplicação já está instalada neste dispositivo.</p>' : `<p>Instala a aplicação para aceder diretamente pelo ecrã principal.</p><button type="button" id="installPageButton" class="primary">Instalar aplicação</button><h3>iPhone / iPad</h3><p>No Safari, toca em Partilhar e escolhe <b>Adicionar ao ecrã principal</b>.</p><h3>Android</h3><p>No Chrome, abre o menu ⋮ e escolhe <b>Instalar aplicação</b> ou <b>Adicionar ao ecrã principal</b>.</p>`}</div>`;
+}
+
 function shareView() {
   const message = encodeURIComponent('Experimenta o Meu Salário: ' + APP_LINK);
   const tile = (icon, title, subtitle, id, href) => href
@@ -1194,15 +1279,18 @@ function shareView() {
   </div></div>`;
 }
 
-let deferredInstallPrompt = null;
-
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
-  deferredInstallPrompt = e;
+  installPromptEvent = e;
+  notifyInstallPromptReady();
+  if (!isStandaloneApp() && !hasShownInstallPopup()) {
+    setTimeout(() => {
+      if (installPromptEvent) openFirstVisitInstallPopup();
+    }, 1000);
+  }
 });
-
 window.addEventListener('appinstalled', () => {
-  deferredInstallPrompt = null;
+  installPromptEvent = null;
   document.getElementById('ms-install')?.remove();
 });
 
