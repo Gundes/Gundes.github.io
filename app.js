@@ -7,7 +7,7 @@ const escapeHtml = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<',
 // URL da Aplicação Web (Web App) do Google Apps Script ligado ao teu Google Sheets.
 const FEEDBACK_ENDPOINT = 'https://script.google.com/macros/s/AKfycbztO71UD4M4ZaJQVVjgeghpePB4st7YhgPQFNW8xILJR9X2Yb8kC_CZZGgXMDvpKKBHMA/exec';
 
-const APP_VERSION = '11.4.0';
+const APP_VERSION = '11.4.1';
 
 const SHIFT_OPTIONS = [
   { value: '0', label: 'Turno Normal' },
@@ -1121,7 +1121,7 @@ function showLinkCopiedToast() {
 }
 
 // Menu de navegação aberto ao clicar no logótipo em cima à esquerda / centro
-const APP_PAGES = new Set(['raise','home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share']);
+const APP_PAGES = new Set(['raise','home', 'calendar', 'salary', 'compare', 'bank', 'vacations', 'simulator', 'annual', 'feedback', 'settings', 'about', 'share', 'install']);
 function goPage(next) {
   if (!APP_PAGES.has(next)) return;
   if (tab !== next) {
@@ -2900,7 +2900,8 @@ function about() {
     {
       version: APP_VERSION,
       notes: [
-        ['Add', 'Simulador de aumento salarial com resultado estimado e diferença líquida.'],
+        ['Fix', 'A opção Instalar aplicação abre corretamente a página de instalação e apresenta instruções quando o navegador não disponibiliza instalação automática.'],
+          ['Add', 'Simulador de aumento salarial com resultado estimado e diferença líquida.'],
           ['Add', 'Atalho na página inicial ("Clique aqui para alterar o seu base!") quando o salário base é igual a 1000 €, direcionando para as Definições.'],
         ['Add', 'Mini-popup temporário na parte inferior ao copiar o link com o logótipo da aplicação e indicação "Link copiado".'],
         ['Improve', 'Na interface Dark Premium, cor do texto ajustada para a cor do fundo nos botões de repor aplicação/mês, eliminar no histórico salarial e editar/eliminar nos registos diários.'],
@@ -3076,7 +3077,7 @@ if (tab === 'install') {
   const button = $('#installPageButton');
   if (button) {
     button.onclick = async () => {
-      console.log('clique instalar', installPromptEvent);
+      // Instalação depende da disponibilidade do evento do navegador.
       let msg = $('#installStatusMsg');
       if (!msg) {
         msg = document.createElement('p');
