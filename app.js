@@ -7,7 +7,7 @@ const escapeHtml = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<',
 // URL da Aplicação Web (Web App) do Google Apps Script ligado ao teu Google Sheets.
 const FEEDBACK_ENDPOINT = 'https://script.google.com/macros/s/AKfycbztO71UD4M4ZaJQVVjgeghpePB4st7YhgPQFNW8xILJR9X2Yb8kC_CZZGgXMDvpKKBHMA/exec';
 
-const APP_VERSION = '11.4.1';
+const APP_VERSION = '11.4.2';
 
 const SHIFT_OPTIONS = [
   { value: '0', label: 'Turno Normal' },
@@ -19,7 +19,7 @@ const SHIFT_OPTIONS = [
 ];
 const VALID_SHIFTS = [0, 1, 2, 3, 4, 5];
 const shiftLabel = v => (+v === 0 ? 'Turno Normal' : `${+v}° Turno`);
-const shiftDivisor = v => (+v <= 2 ? 40 : (+v === 3 || +v === 4) ? 37.5 : 33);
+const shiftDivisor = v => (+v <= 2 ? 40 : (+v === 3 ? 35 : +v === 4 ? 37.5 : 33));
 const MEAL_ALLOWANCE_PER_DAY = 8.5;
 const MEAL_EXEMPT_PER_DAY = 6.15;
 const MEAL_TAXABLE_PER_DAY = Math.round((MEAL_ALLOWANCE_PER_DAY - MEAL_EXEMPT_PER_DAY) * 100) / 100; // 2,35 €
@@ -691,29 +691,40 @@ function civilNightHours(d){
  const prev=new Date(d);prev.setDate(prev.getDate()-1);
  return Math.round((regular(d,baseEntry(key(d)),"beforeMidnight")+regular(prev,baseEntry(key(prev)),"afterMidnight"))*100)/100;
 }
-function supplement(d, e, rate) {
-  if (e.status !== 'Trabalho suplementar') return { pay: 0, bank: 0, night: 0 };
-  const start = hval(e.extraStart), duration = num(e.duration);
-  if (!Number.isFinite(start) || duration <= 0 || duration > 24) return { pay: 0, bank: 0, night: 0 };
-  const onRest = rest(d);
-  let breakStart = Infinity, breakEnd = Infinity;
-  if (onRest && e.breakPunch === true) {
-    breakStart = +state.settings.shift >= 3 ? Math.max(0, duration - 0.5) : Math.max(0, (duration - 0.5) / 2);
-    breakEnd = breakStart + 0.5;
+// Acumulação por ano civil: inclui trabalho suplementar pago e enviado para banco.
+function annualExtraBefore(day, excluded=null){
+ const target=key(day),year=day.getFullYear();let total=0;
+ for(const k of Object.keys(state.days).sort()){
+  if(k.slice(0,4)!==String(year)||k>target)continue;
+  for(const e of supplements(k)){
+   if(k===target&&e===excluded)continue;
+   const duration=num(e.duration);
+   if(!(duration>0))continue;
+   total+=Math.max(0,duration-(rest(new Date(k+'T12:00:00'))&&e.breakPunch===true?Math.min(.5,duration):0));
   }
-  let pay = 0, n = 0, worked = 0;
-  for (let t = 0; t < duration - 1e-8; t += 0.25) {
-    const size = Math.min(0.25, duration - t), mid = t + size / 2;
-    if (mid >= breakStart && mid < breakEnd) continue;
-    const elapsed = worked;
-    const mult = onRest ? (+state.settings.shift >= 3 ? (elapsed < 1 ? 2.2 : 1.925) : 1.7) : (1.425 + (night(start + mid) ? 0.5 : 0));
-    pay += size * mult * rate;
-    worked += size;
-    if (night(start + mid)) n += size;
-  }
-  return { pay: e.payment === 'Banco de horas' ? 0 : pay, bank: e.payment === 'Banco de horas' ? worked : 0, night: n };
+ }
+ return total;
 }
-
+function supplement(d,e,rate,annualBefore=null){
+ if(e.status!=='Trabalho suplementar')return {pay:0,bank:0,night:0,worked:0,segments:[]};
+ const start=hval(e.extraStart),duration=num(e.duration);
+ if(!Number.isFinite(start)||duration<=0||duration>24)return {pay:0,bank:0,night:0,worked:0,segments:[]};
+ const onRest=rest(d)||Boolean(rules?.holidays?.[key(d)]);
+ const before=annualBefore===null?annualExtraBefore(d,e):annualBefore;
+ const breakStart=onRest&&e.breakPunch===true?(+state.settings.shift>=3?Math.max(0,duration-.5):Math.max(0,(duration-.5)/2)):Infinity;
+ let pay=0,worked=0,n=0;const segments=[];
+ for(let t=0;t<duration-1e-8;t+=.25){
+  const size=Math.min(.25,duration-t),mid=t+size/2;
+  if(mid>=breakStart&&mid<breakStart+.5){segments.push({from:start+t,to:start+t+size,hours:0,night:night(start+mid),mult:0,pay:0,pause:true});continue;}
+  const nocturnal=night(start+mid),above100=before+worked>=100-1e-8;
+  const firstHour=worked<1-1e-8;
+  const mult=onRest?(above100?(nocturnal?2.5:2):(nocturnal?2.2:1.7)):(above100?(firstHour?(nocturnal?2:1.5):(nocturnal?2.25:1.75)):(nocturnal?1.925:1.425));
+  const amount=size*(Math.round(rate*100)/100)*mult;
+  segments.push({from:start+t,to:start+t+size,hours:size,night:nocturnal,mult,pay:amount,pause:false,above100});
+  pay+=amount;worked+=size;if(nocturnal)n+=size;
+ }
+ return {pay:e.payment==='Banco de horas'?0:pay,bank:e.payment==='Banco de horas'?worked:0,night:n,worked,segments};
+}
 function irsFor(gross) {
   const s=state.settings;
   const singleWithDependents=rules?.tax?.[0];
@@ -1590,7 +1601,7 @@ function simulatorView() {
       <option>Banco de horas</option>
     </select>
     <button id="simulate" class="primary" type="button">Calcular simulação</button>
-    <div id="simResult" aria-live="polite" style="margin-top:12px"></div>
+    <div id="simResult" aria-live="polite" style="margin-top:12px"></div><button type="button" id="simDetailsToggle" class="secondary" style="display:none;width:100%;margin-top:10px">+ Ver mais detalhes</button><div id="simDetails" hidden style="margin-top:12px"></div>
   </div>`;
 }
 
@@ -2797,6 +2808,19 @@ function simulateExtra() {
     row('Banco de horas', result.bank.toFixed(2) + ' h') +
     row('Valor bruto adicional', eur(grossDelta)) +
     row(`Impacto líquido aproximado (SS 11% + IRS ${irsPctLabel})`, eur(netDelta));
+  const detailButton=$('#simDetailsToggle'),detail=$('#simDetails');
+  if(detailButton&&detail){
+   const groups=[];
+   for(const segment of result.segments){
+    const last=groups[groups.length-1];
+    if(last&&last.to===segment.from&&last.mult===segment.mult&&last.pause===segment.pause&&last.night===segment.night){last.to=segment.to;last.hours+=segment.hours;last.pay+=segment.pay;}
+    else groups.push({...segment});
+   }
+   const lines=groups.map(g=>`<tr style="border-bottom:1px solid var(--line)"><td style="padding:8px 4px">${clock(g.from)}–${clock(g.to)}</td><td style="padding:8px 4px">${g.pause?'Pausa':g.night?'Noturno':'Diurno'}</td><td style="padding:8px 4px;text-align:right">${g.pause?'—':g.hours.toFixed(2)+' h'}</td><td style="padding:8px 4px;text-align:right">${g.pause?'—':(g.mult*100).toFixed(1).replace('.',',')+'%'}</td><td style="padding:8px 4px;text-align:right">${g.pause?'—':eur(g.pay)}</td></tr>`).join('');
+   detail.innerHTML=`<div class="card"><h3>Detalhe de todas as horas</h3>${row('Valor hora',eur(rate))}${row('Suplementar anual anterior',annualExtraBefore(d).toFixed(2)+' h')}${row('Horas efetivamente trabalhadas',result.worked.toFixed(2)+' h')}<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th>Período</th><th>Tipo</th><th>Horas</th><th>Taxa</th><th>Bruto</th></tr></thead><tbody>${lines}</tbody></table></div>${row('Total bruto calculado',eur(result.segments.reduce((n,g)=>n+g.pay,0)))}<p class="muted">A divisão é feita em intervalos de 15 minutos; inclui a passagem das 22h, 7h e das 100 horas anuais. No banco de horas o valor não é pago.</p></div>`;
+   detail.hidden=true;detailButton.style.display='block';detailButton.textContent='+ Ver mais detalhes';
+   detailButton.onclick=()=>{detail.hidden=!detail.hidden;detailButton.textContent=detail.hidden?'+ Ver mais detalhes':'− Ocultar detalhes';};
+  }
 }
 
 function resetAll() {
@@ -2900,7 +2924,9 @@ function about() {
     {
       version: APP_VERSION,
       notes: [
-        ['Fix', 'A opção Instalar aplicação abre corretamente a página de instalação e apresenta instruções quando o navegador não disponibiliza instalação automática.'],
+        ['Fix', 'Percentagens de trabalho suplementar por período diurno/noturno e limite de 100 horas anuais; divisor do 3.º turno corrigido para 35 h.'],
+          ['Add', 'Detalhe expandível do simulador com intervalos, pausas, percentagens e valor de cada período.'],
+          ['Fix', 'A opção Instalar aplicação abre corretamente a página de instalação e apresenta instruções quando o navegador não disponibiliza instalação automática.'],
           ['Add', 'Simulador de aumento salarial com resultado estimado e diferença líquida.'],
           ['Add', 'Atalho na página inicial ("Clique aqui para alterar o seu base!") quando o salário base é igual a 1000 €, direcionando para as Definições.'],
         ['Add', 'Mini-popup temporário na parte inferior ao copiar o link com o logótipo da aplicação e indicação "Link copiado".'],
